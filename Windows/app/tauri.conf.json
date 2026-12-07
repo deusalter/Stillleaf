@@ -21,13 +21,20 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: blob: asset:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; object-src 'none'; form-action 'none'"
+      "csp": "default-src 'self'; img-src 'self' data: https://library.localhost; style-src 'self'; script-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; form-action 'none'"
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
     "publisher": "Stillleaf",
     "category": "Productivity",
     "shortDescription": "A quiet reading journal with a built-in EPUB reader."

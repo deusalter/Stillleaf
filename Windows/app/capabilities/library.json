@@ -2,6 +2,14 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "library",
   "description": "The Library window: the journal UI.",
-  "windows": ["library"],
-  "permissions": ["core:default", "allow-open-sample-reader"]
+  "windows": [
+    "library"
+  ],
+  "permissions": [
+    "core:default",
+    "allow-open-sample-reader",
+    "allow-library-snapshot",
+    "allow-import-epubs",
+    "allow-open-book"
+  ]
 }

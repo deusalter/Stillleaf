@@ -1,28 +1,43 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stillleaf</title>
-<style>
-  :root { color-scheme: light dark; --paper: #f5f8f5; --ink: #183d33; --moss: #176650; }
-  @media (prefers-color-scheme: dark) { :root { --paper: #13201b; --ink: #e5eeea; --moss: #7cc3a8; } }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--paper); color: var(--ink); font: 15px/1.5 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
-  button { font: inherit; padding: .5rem 1rem; border-radius: 8px; border: 1px solid var(--moss); background: transparent; color: var(--moss); cursor: pointer; }
-</style>
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
+<aside class="sidebar">
+  <div class="brand">
+    <svg class="pageleaf" viewBox="0 0 100 100" aria-hidden="true"><path d="M47 78C22 77 12 59 17 25C33 27 45 40 47 59ZM54 78C53 48 64 24 86 14C91 45 81 68 54 78Z"/></svg>
+    <span>Stillleaf</span>
+  </div>
+  <nav aria-label="Journal">
+    <button type="button" data-view="library" aria-current="page">Library</button>
+  </nav>
+  <p class="local-note">Your books and reading stay on this PC.</p>
+</aside>
+
 <main>
-  <h1>Stillleaf</h1>
-  <p>The Windows journal is being built. This window is the shell.</p>
-  <button id="sample" type="button">Open the reader</button>
-  <p id="status" role="status"></p>
+  <header class="page-header">
+    <div>
+      <h1>Library</h1>
+      <p id="count" class="subtle"></p>
+    </div>
+    <button type="button" id="import" class="primary">Import EPUBs</button>
+  </header>
+
+  <p id="status" role="status" class="status" hidden></p>
+
+  <section id="empty" class="empty" hidden>
+    <h2>Make yourself at home.</h2>
+    <p>Import an EPUB to read it here. Stillleaf keeps a copy, so the original can stay where it is.</p>
+    <button type="button" id="import-empty" class="primary">Import EPUBs</button>
+  </section>
+
+  <ul id="books" class="books" aria-label="Books"></ul>
 </main>
-<script type="module">
-  const invoke = window.__TAURI_INTERNALS__.invoke;
-  document.querySelector("#sample").addEventListener("click", async () => {
-    try { await invoke("open_sample_reader"); }
-    catch (error) { document.querySelector("#status").textContent = String(error); }
-  });
-</script>
+
+<script type="module" src="library.js"></script>
 </body>
 </html>

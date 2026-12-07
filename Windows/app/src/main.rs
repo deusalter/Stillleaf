@@ -1,12 +1,14 @@
 // No console window behind the app in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod library;
 mod reader_launch;
 mod reader_protocol;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use library::{Library, COVER_SCHEME};
 use reader_protocol::{ReaderSession, ReaderSessions, SCHEME};
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
@@ -82,23 +84,63 @@ fn open_sample_reader(app: AppHandle) -> Result<(), String> {
     open_reader(&app, new_session_id(), session, "Stillleaf").map(|_| ())
 }
 
-/// Imports an EPUB into the managed library (or finds it already there) and opens it.
-fn open_book(app: &AppHandle, source: &Path) -> Result<(), String> {
+/// Opens one of the Library's EPUBs in a new reader window.
+fn open_edition(app: &AppHandle, edition_id: &str) -> Result<(), String> {
     let library = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("Publications");
-    let outcome = stillleaf_epub::import_epub(source, &library).map_err(|e| e.to_string())?;
+        .try_state::<Library>()
+        .ok_or("The library is not open yet.")?;
+    let (publication, directory) = library.publication(edition_id)?;
     let id = new_session_id();
-    let prepared =
-        reader_launch::prepare(&outcome.publication, &outcome.directory, &id, None, None)?;
+    let prepared = reader_launch::prepare(&publication, &directory, &id, None, None)?;
     let session = ReaderSession {
         token: new_session_id(),
         files: prepared.files,
         payload: Mutex::new(Some(prepared.payload)),
     };
-    open_reader(app, id, session, &outcome.publication.title).map(|_| ())
+    open_reader(app, id, session, &publication.title).map(|_| ())
+}
+
+#[tauri::command]
+fn library_snapshot(library: State<'_, Library>) -> Result<library::Snapshot, String> {
+    library.snapshot()
+}
+
+/// Asks for EPUBs and imports each in turn. Import never opens a reader or credits reading.
+#[tauri::command]
+async fn import_epubs(app: AppHandle) -> Result<Vec<library::ImportResult>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(files) = app
+        .dialog()
+        .file()
+        .set_title("Add EPUBs to your Library")
+        .add_filter("EPUB books", &["epub"])
+        .blocking_pick_files()
+    else {
+        return Ok(vec![]);
+    };
+    let library = app.state::<Library>();
+    Ok(files
+        .into_iter()
+        .filter_map(|file| file.into_path().ok())
+        .map(|path| library.import(&path))
+        .collect())
+}
+
+#[tauri::command]
+fn open_book(app: AppHandle, edition_id: String) -> Result<(), String> {
+    if !stillleaf_epub::is_edition_id(&edition_id) {
+        return Err("That book is not in this Library.".into());
+    }
+    open_edition(&app, &edition_id)
+}
+
+/// The user data folder. Development runs can point it elsewhere so tests never touch real data.
+fn data_root(app: &AppHandle) -> Result<PathBuf, String> {
+    #[cfg(debug_assertions)]
+    if let Some(folder) = std::env::var_os("STILLLEAF_DATA_DIR") {
+        return Ok(PathBuf::from(folder));
+    }
+    app.path().app_data_dir().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -145,12 +187,30 @@ fn main() {
                 let _ = library.set_focus();
             }
         }))
+        .plugin(tauri_plugin_dialog::init())
         .manage(ReaderSessions::default())
         .register_uri_scheme_protocol(SCHEME, |ctx, request| {
             ctx.app_handle().state::<ReaderSessions>().respond(&request)
         })
-        .invoke_handler(tauri::generate_handler![open_sample_reader, reader_event])
+        .register_uri_scheme_protocol(COVER_SCHEME, |ctx, request| {
+            match ctx.app_handle().try_state::<Library>() {
+                Some(library) => library.respond(&request),
+                None => tauri::http::Response::builder()
+                    .status(404)
+                    .body(Vec::new())
+                    .unwrap(),
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            open_sample_reader,
+            reader_event,
+            library_snapshot,
+            import_epubs,
+            open_book
+        ])
         .setup(|app| {
+            let root = data_root(app.handle())?;
+            app.manage(Library::open(&root)?);
             // Development smoke: open a reader at launch to check the protocol and the event bridge.
             #[cfg(debug_assertions)]
             if std::env::var_os("STILLLEAF_OPEN_SAMPLE_READER").is_some() {
@@ -158,9 +218,14 @@ fn main() {
             }
             #[cfg(debug_assertions)]
             if let Some(path) = std::env::var_os("STILLLEAF_OPEN_EPUB") {
-                open_book(app.handle(), Path::new(&path))?;
+                let library = app.state::<Library>();
+                if let Some(message) = library.import(Path::new(&path)).message {
+                    return Err(message.into());
+                }
+                if let Some(edition) = library.snapshot()?.first_edition() {
+                    open_edition(app.handle(), &edition)?;
+                }
             }
-            let _ = app;
             Ok(())
         })
         .run(tauri::generate_context!())
