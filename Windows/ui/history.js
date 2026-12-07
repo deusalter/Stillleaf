@@ -3,6 +3,7 @@
 import {
   invoke, el, button, duration, count, pages, pageWord, formatDate, zoneLabel, cover, svg, setStatus, UNKNOWN_BOOK,
 } from "./journal.js";
+import { chooseBook } from "./books.js";
 
 const $ = (id) => document.getElementById(id);
 const SCALES = ["day", "week", "month", "year"];
@@ -159,8 +160,9 @@ function sessionCard(session) {
     return item;
   }));
   details.append(parts);
+  const move = action("Move to book…", () => moveSession(session));
   const remove = action("Delete session…", () => deleteSession(session));
-  details.append(remove);
+  details.append(move, remove);
   card.append(details);
   return card;
 }
@@ -169,7 +171,7 @@ function sessionCard(session) {
 
 /** "21:30" on the day of `base`, in this PC's time zone (the journal's calendar zone), as milliseconds. */
 function at(base, text) {
-  const match = /^s*(d{1,2})[:.](d{2})s*$/.exec(text ?? "");
+  const match = /^\s*(\d{1,2})[:.](\d{2})\s*$/.exec(text ?? "");
   if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return null;
   const date = new Date(base);
   date.setHours(Number(match[1]), Number(match[2]), 0, 0);
@@ -210,6 +212,25 @@ function correctionButtons(part, session) {
     }),
   );
   return row;
+}
+
+/** `editInterval` with another book and the same bounds, for every part: time, mode and credit stay. */
+async function moveSession(session) {
+  let book;
+  try {
+    book = await chooseBook({
+      heading: "Move to book",
+      detail: `Moves this session's reading from ${titleOf(session.bookId)} to another book. Its times, recorded time and credit stay as they are.`,
+      action: "Move",
+      excludeId: session.bookId,
+    });
+  } catch (error) {
+    setStatus($("history-status"), `The Library could not be read: ${error}`, true);
+    return;
+  }
+  if (!book) return;
+  const intervalIds = [...new Set(session.parts.map((part) => part.intervalId))];
+  await correct("move_session", { intervalIds, bookId: book.id }, `Moved to ${book.title}.`);
 }
 
 async function deleteSession(session) {

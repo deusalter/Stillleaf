@@ -168,3 +168,46 @@ pub mod commands {
             .map_err(|e| e.to_string())
     }
 }
+
+/// The open-source notices shipped with the app: the Rust crates this build uses, and the shared
+/// reader's JavaScript packages and fonts. Read from the installed resources, or the repository in
+/// development builds.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Notices {
+    windows: String,
+    shared: String,
+}
+
+pub fn notices(app: &tauri::AppHandle) -> Notices {
+    use tauri::Manager;
+    let read = |installed: &str, development: &str| {
+        let bundled = app
+            .path()
+            .resource_dir()
+            .ok()
+            .map(|dir| dir.join(installed));
+        bundled
+            .filter(|path| path.is_file())
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .or_else(|| {
+                std::fs::read_to_string(
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(development),
+                )
+                .ok()
+            })
+            .unwrap_or_else(|| "The notices file is missing from this build.".into())
+    };
+    Notices {
+        windows: read(
+            "THIRD_PARTY_NOTICES-Windows.md",
+            "../THIRD_PARTY_NOTICES.md",
+        ),
+        shared: read("THIRD_PARTY_NOTICES.md", "../../THIRD_PARTY_NOTICES.md"),
+    }
+}
+
+#[tauri::command]
+pub fn open_source_notices(app: tauri::AppHandle) -> Notices {
+    notices(&app)
+}

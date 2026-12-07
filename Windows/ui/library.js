@@ -1,4 +1,6 @@
 // The Library window. It talks to the Rust side only through the app's own commands.
+import { openBookDetails } from "./books.js";
+
 const invoke = (command, args) => window.__TAURI_INTERNALS__.invoke(command, args);
 const $ = (id) => document.getElementById(id);
 
@@ -56,13 +58,14 @@ function render({ books }) {
       }
       const meta = element("div");
       meta.append(element("p", "book-title", book.title));
-      const details = [book.author, book.audiobook ? "Audiobook" : duration(book.seconds)].filter(Boolean);
-      meta.append(element("p", "book-meta", details.join(" · ")));
-      const remove = element("button", "book-remove", "Remove…");
-      remove.type = "button";
-      remove.setAttribute("aria-label", `Remove ${book.title}`);
-      remove.addEventListener("click", () => removeBook(book));
-      meta.append(remove);
+      const facts = [book.author, book.audiobook ? "Audiobook" : duration(book.seconds)].filter(Boolean);
+      if (book.merged.length) facts.push(book.merged.length === 1 ? "1 merged copy" : `${book.merged.length} merged copies`);
+      meta.append(element("p", "book-meta", facts.join(" · ")));
+      const details = element("button", "book-details-open", "Details");
+      details.type = "button";
+      details.setAttribute("aria-label", `Details for ${book.title}`);
+      details.addEventListener("click", () => openBookDetails(book.id, { onChanged: refresh, onRemove: removeBook }));
+      meta.append(details);
       item.append(open, meta);
       return item;
     }),
@@ -77,17 +80,20 @@ async function refresh() {
   }
 }
 
+/** Resolves true once the book is gone. */
 async function removeBook(book) {
   const what = book.editionId
     ? "its reading history, saved place, bookmarks and highlights. The EPUB goes to the Recycle Bin."
     : "its reading history.";
-  if (!window.confirm(`Remove "${book.title}"? This deletes ${what} Exports and backups you saved elsewhere are not touched.`)) return;
+  if (!window.confirm(`Remove "${book.title}"? This deletes ${what} Exports and backups you saved elsewhere are not touched.`)) return false;
   try {
     await invoke("remove_book", { bookId: book.id });
     showStatus(`Removed ${book.title}.`);
     await refresh();
+    return true;
   } catch (error) {
     showStatus(`${book.title} could not be removed: ${error}`);
+    return false;
   }
 }
 

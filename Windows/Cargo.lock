@@ -3623,6 +3623,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "stillleaf-interop"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "stillleaf-core",
+ "stillleaf-epub",
+ "stillleaf-sync",
+]
+
+[[package]]
 name = "stillleaf-platform"
 version = "0.1.0"
 dependencies = [

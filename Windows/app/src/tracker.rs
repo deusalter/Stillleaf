@@ -161,6 +161,30 @@ impl Tracker {
         self.wake();
     }
 
+    /// Saves changed book records (tracking or sharing exclusions) and hands them to open readers of
+    /// those books. Both happen under the tracker's lock: every sample saves its reader's copy of the
+    /// book, so a stale copy must never outlive the save. A sample follows at once, so a book just
+    /// excluded stops being credited (and leaves Discord) without waiting, as the Mac's
+    /// `setBookExclusions` does.
+    pub fn save_books(&self, books: &[BookRecord]) -> Result<(), String> {
+        {
+            let mut state = self.state.lock().unwrap();
+            self.library.with_store(|store| {
+                books
+                    .iter()
+                    .try_for_each(|book| store.save_book(book))
+                    .map_err(|e| e.to_string())
+            })?;
+            for reader in state.readers.values_mut() {
+                if let Some(book) = books.iter().find(|b| b.id == reader.book.id) {
+                    reader.book = book.clone();
+                }
+            }
+        }
+        self.tick();
+        Ok(())
+    }
+
     /// Something that may change eligibility happened (focus, minimise, resume): sample now.
     pub fn nudge(&self) {
         self.wake();

@@ -2,6 +2,7 @@
 import "./library.js";
 import { refreshSettings } from "./settings.js";
 import "./manual.js";
+import "./welcome.js";
 import { refreshHistory } from "./history.js";
 import { refreshTimeline } from "./timeline.js";
 import { refreshReviews } from "./reviews.js";

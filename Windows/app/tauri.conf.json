@@ -40,7 +40,8 @@
     "shortDescription": "A quiet reading journal with a built-in EPUB reader.",
     "resources": {
       "../../Reader/desktop/reader/dist/": "reader/",
-      "../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
+      "../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES-Windows.md"
     },
     "fileAssociations": [
       {

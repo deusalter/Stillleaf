@@ -1,0 +1,18 @@
+[package]
+name = "stillleaf-interop"
+description = "A command-line Stillleaf device for mixed Mac and Windows sync checks: the Windows app's own journal, EPUB import and folder sync, driven by a script."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "stillleaf-interop"
+path = "src/main.rs"
+
+[dependencies]
+stillleaf-core = { path = "../core" }
+stillleaf-epub = { path = "../epub" }
+stillleaf-sync = { path = "../sync" }
+serde_json.workspace = true

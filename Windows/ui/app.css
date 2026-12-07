@@ -537,3 +537,50 @@ dialog.sheet .actions { justify-content: flex-end; }
 .correction { padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink-2); font-size: 12px; }
 .correction:hover { border-color: var(--moss); color: var(--ink); }
 .session-details > .correction { margin-top: 10px; }
+
+/* Danger actions */
+.actions button.danger { color: #9b2c1c; border-color: #e3b9b0; }
+.actions button.danger:hover { border-color: #9b2c1c; }
+@media (prefers-color-scheme: dark) { .actions button.danger { color: #f3a493; border-color: #5a2a22; } }
+
+/* Books */
+.book-details-open { margin-top: 6px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink-2); font-size: 12px; }
+.book-details-open:hover { border-color: var(--moss); color: var(--ink); }
+.book-details .editor-section h3 { font-size: 17px; }
+.books-figure { margin: 0; }
+.books-figure strong { font: 600 26px/1.1 var(--display); color: var(--ink); }
+.books-switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.books-switch label { display: grid; gap: 2px; cursor: pointer; }
+.books-switch-label { font-weight: 600; }
+.books-switch input[role="switch"] {
+  appearance: none; flex: none; position: relative; width: 38px; height: 22px; margin: 0;
+  border: 1px solid var(--line); border-radius: 11px; background: var(--sidebar); cursor: pointer;
+  transition: background 120ms ease-out, border-color 120ms ease-out;
+}
+.books-switch input[role="switch"]::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--surface); box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); transition: transform 120ms ease-out;
+}
+.books-switch input[role="switch"]:checked { background: var(--moss); border-color: var(--moss); }
+.books-switch input[role="switch"]:checked::after { transform: translateX(16px); }
+.books-switch input[role="switch"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .books-switch input[role="switch"], .books-switch input[role="switch"]::after { transition: none; } }
+.books-merged { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.books-merged li { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.books-merged-title { font-family: var(--book); }
+.books-merged button { padding: 4px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 13px; }
+.books-merged button:hover { border-color: var(--moss); }
+.books-merge { display: grid; gap: 12px; }
+.books-merge select, dialog.sheet .field select { font: inherit; font-weight: 400; color: var(--ink); padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); width: min(100%, 420px); }
+.books-keep { flex-wrap: wrap; row-gap: 6px; }
+
+/* Licences */
+dialog.sheet.notices { width: min(820px, calc(100vw - 32px)); }
+.notices-text { max-height: 60vh; overflow: auto; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); font: 12px/1.45 "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; }
+
+/* Welcome */
+dialog.sheet.welcome { width: min(560px, calc(100vw - 32px)); }
+dialog.sheet.welcome section { display: grid; gap: 12px; }
+.welcome-leaf { width: 44px; height: 44px; }
+.welcome-nav { justify-content: flex-end; }
+dialog.sheet.welcome section[hidden], dialog.sheet .field[hidden] { display: none; }

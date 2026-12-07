@@ -151,3 +151,34 @@ $("check-updates").addEventListener("click", (e) =>
   }),
 );
 $("open-update").addEventListener("click", (e) => busy(e.currentTarget, () => invoke("open_update_page")));
+
+// --- Delete all data -------------------------------------------------------------------------------
+
+$("delete-all").addEventListener("click", (e) =>
+  busy(e.currentTarget, async () => {
+    const sure = window.confirm(
+      "Delete all reading data on this PC?\n\n" +
+        "Your reading history, goals, reviews and saved places are deleted, imported books (with their notes and highlights) go to the Recycle Bin, tracking turns off, and this PC stops syncing.\n\n" +
+        "Your other devices keep their data. Exports and backups you saved elsewhere are not touched.",
+    );
+    if (!sure) return;
+    await invoke("delete_all_data");
+    say("All reading data on this PC was deleted. Imported books are in the Recycle Bin.");
+    await refreshSettings();
+    window.dispatchEvent(new Event("stillleaf-journal-changed"));
+  }),
+);
+
+// --- Open-source licences --------------------------------------------------------------------------
+
+let notices = null;
+function showNotices(which) {
+  $("notices-text").textContent = notices?.[which] ?? "";
+  $("notices-text").scrollTop = 0;
+}
+$("show-notices").addEventListener("click", async () => {
+  notices ??= await invoke("open_source_notices").catch(() => ({ windows: "The notices could not be read.", shared: "" }));
+  showNotices(document.querySelector('input[name="notices"]:checked')?.value ?? "windows");
+  $("notices-dialog").showModal();
+});
+for (const radio of document.querySelectorAll('input[name="notices"]')) radio.addEventListener("change", () => showNotices(radio.value));

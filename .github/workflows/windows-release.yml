@@ -1,7 +1,8 @@
 name: Windows release
 # Tags windows-v1.2.3 build the Windows installer, then open a DRAFT GitHub release for a person to
-# check and publish. The installer is unsigned until a code-signing certificate is configured, and the
-# job says so. Pull requests that touch the packaging get the same build without a release.
+# check and publish (docs/WINDOWS_RELEASE.md). The app and installer are Authenticode-signed when either
+# signing route is configured; otherwise the build is an unsigned preview and the job says so. Pull
+# requests that touch the packaging get the same build, never signed, without a release.
 on:
   push:
     tags: ['windows-v*.*.*']
@@ -19,7 +20,7 @@ concurrency:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -59,18 +60,73 @@ jobs:
         run: cargo test --workspace
       - name: Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
+      # Two signing routes, checked in order. A certificate file (OV or EV, a base64 .pfx in a secret) is
+      # imported into the user store of this runner and used by thumbprint. Azure Trusted Signing signs
+      # through trusted-signing-cli with a service principal. Tauri signs the app and the installer.
+      - name: Signing
+        id: signing
+        shell: pwsh
+        env:
+          EVENT: ${{ github.event_name }}
+          PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+        run: |
+          $config = Join-Path $env:RUNNER_TEMP "signing.json"
+          $level = "unsigned"
+          if ($env:EVENT -ne "pull_request" -and $env:PFX -and $env:PFX_PASSWORD) {
+            $file = Join-Path $env:RUNNER_TEMP "signing.pfx"
+            [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String($env:PFX))
+            $password = ConvertTo-SecureString $env:PFX_PASSWORD -AsPlainText -Force
+            $cert = Import-PfxCertificate -FilePath $file -CertStoreLocation Cert:\CurrentUser\My -Password $password
+            Remove-Item $file
+            $windows = @{ certificateThumbprint = $cert.Thumbprint; digestAlgorithm = "sha256"; timestampUrl = "http://timestamp.digicert.com" }
+            @{ bundle = @{ windows = $windows } } | ConvertTo-Json -Depth 5 | Set-Content $config -Encoding utf8
+            $level = "certificate"
+          } elseif ($env:EVENT -ne "pull_request" -and $env:AZURE_CLIENT_SECRET -and $env:AZURE_ENDPOINT -and $env:AZURE_ACCOUNT -and $env:AZURE_PROFILE) {
+            cargo install trusted-signing-cli --locked
+            $command = "trusted-signing-cli -e $($env:AZURE_ENDPOINT) -a $($env:AZURE_ACCOUNT) -c $($env:AZURE_PROFILE) -d Stillleaf %1"
+            @{ bundle = @{ windows = @{ signCommand = $command } } } | ConvertTo-Json -Depth 5 | Set-Content $config -Encoding utf8
+            $level = "azure"
+          } else {
+            "{}" | Set-Content $config -Encoding utf8
+          }
+          "level=$level" >> $env:GITHUB_OUTPUT
+          "config=$config" >> $env:GITHUB_OUTPUT
+          if ($level -eq "unsigned") { Write-Output "::warning::No Windows signing is configured: this is an unsigned preview. SmartScreen will warn before it runs." }
+          else { Write-Output "Signing with: $level" }
       - name: Installer
         working-directory: Windows/app
         env:
           # A repository variable such as https://stillleaf.app/updates/windows.json. Unset, the build
           # cannot check for updates, which is right until the website publishes the feed.
           STILLLEAF_UPDATE_FEED_URL: ${{ vars.STILLLEAF_WINDOWS_UPDATE_FEED_URL }}
-        run: cargo tauri build
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: cargo tauri build --config "${{ steps.signing.outputs.config }}"
+      - name: Verify signatures
+        if: steps.signing.outputs.level != 'unsigned'
+        shell: pwsh
+        run: |
+          $files = @("Windows/target/release/Stillleaf.exe") + (Get-ChildItem Windows/target/release/bundle/nsis/*-setup.exe).FullName
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature $file
+            Write-Output "$file : $($signature.Status) by $($signature.SignerCertificate.Subject)"
+            if ($signature.Status -ne "Valid") { throw "$file is not validly signed." }
+            if (-not $signature.TimeStamperCertificate) { throw "$file has no timestamp, so it would stop validating when the certificate expires." }
+          }
       - name: Manifest
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.version }}
           DOWNLOAD_BASE: ${{ vars.STILLLEAF_DOWNLOAD_BASE_URL }}
+          SIGNING: ${{ steps.signing.outputs.level }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/release"; mkdir -p "$out"
@@ -83,15 +139,16 @@ jobs:
           # The fields website/src/releases.js needs for the windows entry. verified stays false until
           # a person has installed this exact file on a clean Windows 11 account.
           node -e '
-            const [version, build, sha256, size, name, base] = process.argv.slice(1);
-            const manifest = { artifact: name, commit: process.env.GITHUB_SHA, verified: false, signed: false,
+            const [version, build, sha256, size, name, base, out] = process.argv.slice(1);
+            const manifest = { artifact: name, commit: process.env.GITHUB_SHA, verified: false,
+              signed: process.env.SIGNING !== "unsigned", signing: process.env.SIGNING,
               latest: { version, build: Number(build), minimumSystemVersion: "10.0.22000",
                 publishedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
                 url: base ? `${base}/${name}` : null, sha256, size: Number(size) } };
-            require("fs").writeFileSync(process.argv[7], JSON.stringify(manifest, null, 2) + "\n");
+            require("fs").writeFileSync(out, JSON.stringify(manifest, null, 2) + "\n");
           ' "$VERSION" "$STILLLEAF_BUILD" "$sha" "$size" "$name" "$DOWNLOAD_BASE" "$out/release-manifest.json"
           cat "$out/release-manifest.json"
-          echo "::warning::This installer is not code-signed. Windows SmartScreen will warn before it runs."
+          if [[ "$SIGNING" == unsigned ]]; then echo "::warning::This installer is not code-signed. SmartScreen will warn before it runs."; fi
       - uses: actions/upload-artifact@v4
         with:
           name: stillleaf-windows-${{ steps.version.outputs.version }}
@@ -116,4 +173,4 @@ jobs:
         run: |
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --draft \
             --title "Stillleaf for Windows $VERSION" \
-            --notes "Unsigned preview build. Check release-manifest.json, install on a clean Windows 11 account, then publish."
+            --notes "Check release-manifest.json (signed or not), install on a clean Windows 11 account, then publish (docs/WINDOWS_RELEASE.md)."

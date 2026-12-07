@@ -24,6 +24,8 @@ const AUTOMATIC_SYNC_SPACING: Duration = Duration::from_secs(60);
 struct Preferences {
     tracking_disabled: bool,
     sync_folder: Option<PathBuf>,
+    /// The welcome was shown and closed (finished or skipped), as the Mac's `onboardingCompleted`.
+    onboarding_completed: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -81,6 +83,21 @@ impl Settings {
         let temporary = self.path.with_extension("json.tmp");
         std::fs::write(&temporary, data).map_err(|e| e.to_string())?;
         std::fs::rename(&temporary, &self.path).map_err(|e| e.to_string())
+    }
+
+    /// A first launch shows the welcome; a journal that already has books (an upgrade, a restore, a
+    /// synced PC) skips it, as on the Mac.
+    pub fn needs_onboarding(&self, library: &Library) -> bool {
+        if self.preferences.lock().unwrap().onboarding_completed {
+            return false;
+        }
+        library.with_store(|store| store.archive().map(|a| a.books.is_empty()).unwrap_or(false))
+    }
+
+    pub fn complete_onboarding(&self) -> Result<(), String> {
+        let mut preferences = self.preferences.lock().unwrap();
+        preferences.onboarding_completed = true;
+        self.save(&preferences)
     }
 
     pub fn tracking_enabled(&self) -> bool {
@@ -535,6 +552,64 @@ pub mod commands {
             launcher.disable().map_err(|e| e.to_string())?;
         }
         launcher.is_enabled().map_err(|e| e.to_string())
+    }
+
+    /// Deletes all reading data on this PC, as the Mac's `deleteAllData` does: tracking turns off, the
+    /// journal is emptied, imported books with their notes and highlights go to the Recycle Bin (so a
+    /// mistake can still be undone there), and this PC stops syncing after taking its own copy of the
+    /// journal out of the sync folder. Other devices keep their data: this is not "delete everywhere".
+    #[tauri::command]
+    pub fn delete_all_data(app: AppHandle) -> Result<(), String> {
+        if !app.state::<ReaderSessions>().open_editions().is_empty() {
+            return Err("Close the books you have open, then delete all data again.".into());
+        }
+        let settings = app.state::<Arc<Settings>>();
+        let library = app.state::<Arc<Library>>();
+        let tracker = app.state::<Arc<Tracker>>();
+        settings.set_tracking(false)?;
+        tracker.set_enabled(false);
+        tracker.stop();
+        library
+            .with_store(|store| store.delete_all())
+            .map_err(|e| e.to_string())?;
+        tracker.rebuild()?;
+        for folder in [&library.paths.publications, &library.paths.reader_state] {
+            if folder.exists() {
+                trash::delete(folder).map_err(|e| {
+                    format!("{} could not go to the Recycle Bin: {e}", folder.display())
+                })?;
+            }
+        }
+        std::fs::create_dir_all(&library.paths.reader_state).map_err(|e| e.to_string())?;
+        if library.paths.covers.exists() {
+            std::fs::remove_dir_all(&library.paths.covers).map_err(|e| e.to_string())?;
+        }
+        if let Some(folder) = settings.sync_folder() {
+            let device = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows PC".into());
+            let _ = super::FolderSync::new(
+                &folder,
+                &settings.sync_memory,
+                device,
+                super::PLATFORM_WINDOWS,
+            )
+            .remove_own_data();
+        }
+        let _ = std::fs::remove_file(&settings.sync_memory);
+        settings.set_sync_folder(None)
+    }
+
+    #[tauri::command]
+    pub fn onboarding_needed(
+        settings: State<'_, Arc<Settings>>,
+        library: State<'_, Arc<Library>>,
+    ) -> bool {
+        settings.needs_onboarding(&library)
+    }
+
+    /// Closing the welcome counts as finishing it, as on the Mac.
+    #[tauri::command]
+    pub fn finish_onboarding(settings: State<'_, Arc<Settings>>) -> Result<(), String> {
+        settings.complete_onboarding()
     }
 
     /// Stops syncing from this PC. Nothing is deleted, here or in the folder.

@@ -1,6 +1,7 @@
 // No console window behind the app in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod books;
 mod corrections;
 mod discord;
 mod journal_views;
@@ -429,16 +430,24 @@ fn main() {
             updates::commands::about_build,
             updates::commands::check_for_updates,
             updates::commands::open_update_page,
+            updates::open_source_notices,
             add_reading,
             remove_book,
             corrections::commands::delete_sessions,
             corrections::commands::set_interval_credited,
             corrections::commands::split_interval,
             corrections::commands::edit_interval,
+            books::commands::merge_books,
+            books::commands::unmerge_book,
+            books::commands::set_book_exclusions,
+            books::commands::move_session,
             settings::commands::export_history,
             settings::commands::export_csv,
             settings::commands::backup_history,
             settings::commands::restore_history,
+            settings::commands::delete_all_data,
+            settings::commands::onboarding_needed,
+            settings::commands::finish_onboarding,
             import_epubs,
             open_book,
             journal_views::history_view,

@@ -206,6 +206,7 @@
         <button type="button" id="export-csv">Export CSV…</button>
         <button type="button" id="backup">Back up…</button>
         <button type="button" id="restore" class="quiet">Restore from backup…</button>
+        <button type="button" id="delete-all" class="danger">Delete all data…</button>
       </div>
       <p class="hint">A backup from Stillleaf on a Mac restores here too.</p>
       <p class="hint">Data folder: <span id="data-folder" class="mono"></span></p>
@@ -220,10 +221,62 @@
         <button type="button" id="open-update" class="primary" hidden>Open download page</button>
       </div>
       <p class="hint">Checking asks the Stillleaf website whether a newer version exists. The request carries only the app version. Stillleaf never downloads or installs anything itself.</p>
+      <div class="actions"><button type="button" id="show-notices" class="quiet">Open-source licences</button></div>
     </section>
   </div>
 </section>
 </main>
+
+<dialog id="welcome-dialog" class="sheet welcome" aria-labelledby="welcome-title">
+  <form id="welcome-form" method="dialog">
+    <section data-step="1">
+      <svg class="pageleaf welcome-leaf" viewBox="0 0 100 100" aria-hidden="true"><path d="M47 78C22 77 12 59 17 25C33 27 45 40 47 59ZM54 78C53 48 64 24 86 14C91 45 81 68 54 78Z"/></svg>
+      <h2 id="welcome-title">Welcome to Stillleaf</h2>
+      <p class="lead">A quiet reading journal with its own EPUB reader.</p>
+      <p class="hint">Stillleaf keeps your reading time, pages and books on this PC. Time counts only while a book is open in front of you, and pauses when you switch away, lock or sleep. There is no account.</p>
+    </section>
+    <section data-step="2" hidden>
+      <h2>A daily goal</h2>
+      <p class="hint">Something small you can keep. You can change it any time in Settings.</p>
+      <fieldset class="segmented-field">
+        <legend>Count</legend>
+        <label><input type="radio" name="welcome-unit" value="pages" checked> Pages</label>
+        <label><input type="radio" name="welcome-unit" value="minutes"> Minutes</label>
+      </fieldset>
+      <label class="field">A day <input id="welcome-goal" type="number" min="1" max="10000" step="1" value="20" required></label>
+      <label class="check"><input id="welcome-annual-on" type="checkbox"> A yearly books goal</label>
+      <label class="field" id="welcome-annual-field" hidden>Books this year <input id="welcome-annual" type="number" min="1" max="10000" step="1" value="12"></label>
+    </section>
+    <section data-step="3" hidden>
+      <h2>Your books</h2>
+      <p class="hint">Import EPUBs to read them here. Stillleaf keeps its own copy, so the originals can stay where they are. Books from Kindle and other stores that lock their files cannot be opened.</p>
+      <div class="actions">
+        <button type="button" id="welcome-import" class="primary">Import EPUBs…</button>
+        <button type="button" id="welcome-sync">Sync with my Mac or iPhone…</button>
+      </div>
+      <p id="welcome-result" class="hint" role="status"></p>
+    </section>
+    <p id="welcome-error" class="hint failed" role="alert"></p>
+    <div class="actions welcome-nav">
+      <button type="button" id="welcome-skip" class="quiet">Skip</button>
+      <button type="button" id="welcome-back" class="quiet" hidden>Back</button>
+      <button type="submit" id="welcome-next" class="primary">Continue</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="notices-dialog" class="sheet notices" aria-labelledby="notices-title">
+  <form method="dialog">
+    <h2 id="notices-title">Open-source licences</h2>
+    <p class="hint">Stillleaf is built with open-source software. These are its licences and notices.</p>
+    <div class="segmented-field" role="radiogroup" aria-label="Notices">
+      <label><input type="radio" name="notices" value="windows" checked> This app</label>
+      <label><input type="radio" name="notices" value="shared"> Reader and fonts</label>
+    </div>
+    <pre id="notices-text" class="notices-text" tabindex="0"></pre>
+    <div class="actions"><button type="submit" class="primary">Done</button></div>
+  </form>
+</dialog>
 
 <dialog id="reading-dialog" class="sheet" aria-labelledby="reading-title">
   <form id="reading-form" method="dialog">

@@ -11,6 +11,8 @@ on:
       - 'Sources/BooksPlatform/PortableZIPExtractor.swift'
       - 'Tests/Fixtures/interop/**'
       - 'scripts/interop-goldens.swift'
+      - 'scripts/interop-sync.swift'
+      - 'Sources/BooksPlatform/ReaderState*.swift'
       - '.github/workflows/windows.yml'
   workflow_dispatch:
 permissions:
@@ -42,6 +44,17 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+      # A dependency change must come with regenerated notices, and every licence must be one
+      # about.toml accepts.
+      - name: Third-party notices are current
+        shell: bash
+        run: |
+          cargo about generate -m app/Cargo.toml about.hbs -o "$RUNNER_TEMP/notices.md"
+          diff -u --strip-trailing-cr THIRD_PARTY_NOTICES.md "$RUNNER_TEMP/notices.md" || {
+            echo "::error::Windows/THIRD_PARTY_NOTICES.md is out of date. Run: cargo about generate -m app/Cargo.toml about.hbs -o THIRD_PARTY_NOTICES.md"; exit 1; }
 
   # The Mac's own store writes the golden files the Rust tests read. If BooksCore changes its format,
   # this fails until the committed goldens are regenerated, so Windows cannot silently drift.
@@ -68,3 +81,33 @@ jobs:
         with:
           name: interop-goldens
           path: ${{ runner.temp }}/goldens
+
+  # A Mac and a Windows PC syncing through one folder: the Mac's own FolderSync (BooksPlatform) on one
+  # side, the Windows app's Rust sync (the stillleaf-interop binary) on the other. Books, reading, place,
+  # bookmarks, highlights and deletions must cross both ways with identical values.
+  mixed-sync:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            Windows/target
+          key: macos-interop-cargo-${{ hashFiles('Windows/Cargo.lock') }}
+      - name: Build stillleaf-interop
+        working-directory: Windows
+        run: cargo build -p stillleaf-interop
+      - name: Build BooksCore, BooksPlatform and the scenario
+        run: |
+          OUT="$RUNNER_TEMP/mac"; mkdir -p "$OUT"
+          SDK="$(xcrun --sdk macosx --show-sdk-path)"
+          FLAGS=(-sdk "$SDK" -target "$(uname -m)-apple-macosx13.0" -I Sources/CSQLite)
+          swiftc "${FLAGS[@]}" -emit-library -emit-module -module-name BooksCore Sources/BooksCore/*.swift -emit-module-path "$OUT/BooksCore.swiftmodule" -o "$OUT/libBooksCore.dylib" -Xlinker -install_name -Xlinker @rpath/libBooksCore.dylib
+          swiftc "${FLAGS[@]}" -I "$OUT" -L "$OUT" -lBooksCore -emit-library -emit-module -module-name BooksPlatform Sources/BooksPlatform/*.swift -emit-module-path "$OUT/BooksPlatform.swiftmodule" -o "$OUT/libBooksPlatform.dylib" -Xlinker -install_name -Xlinker @rpath/libBooksPlatform.dylib
+          swiftc -parse-as-library "${FLAGS[@]}" -I "$OUT" -L "$OUT" -lBooksCore -lBooksPlatform scripts/interop-sync.swift -o "$OUT/interop-sync" -Xlinker -rpath -Xlinker "$OUT"
+      - name: Mac and Windows sync through one folder
+        run: |
+          "$RUNNER_TEMP/mac/interop-sync" "$GITHUB_WORKSPACE/Windows/target/debug/stillleaf-interop"

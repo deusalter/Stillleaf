@@ -3,13 +3,14 @@
 //! Imported EPUBs are registered exactly as the Mac's `AppModel.registerPublication` does, so a synced
 //! journal names the same book the same way on every device.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::Serialize;
 use stillleaf_core::{BookFormat, BookRecord, IntervalDisposition, ReadingStore, SwiftDate};
 use stillleaf_epub::{CoverCache, EpubPublication, EpubPublicationImporter, ImportOutcome};
+use stillleaf_rules::MergeResolver;
 use stillleaf_sync::{ReaderPageMapStore, ReaderStateStore};
 use tauri::http::{header, Request, Response, StatusCode};
 
@@ -45,26 +46,40 @@ pub struct Library {
     pub page_maps: ReaderPageMapStore,
 }
 
+/// One Library entry. Merged books show once, as the book they were merged into (the Mac's
+/// `canonicalLibraryBook`), with every merged copy's reading counted together.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BookView {
-    id: String,
-    title: String,
-    author: Option<String>,
-    /// Set for books this device can open in the reader.
-    edition_id: Option<String>,
-    /// A `library` protocol URL, when the book has a local cover.
-    cover: Option<String>,
-    audiobook: bool,
-    /// Credited reading time from the effective (corrected) intervals.
-    seconds: f64,
-    last_read: Option<f64>,
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) author: Option<String>,
+    /// Set for books this device can open in the reader: this book's EPUB, or a merged copy's.
+    pub(crate) edition_id: Option<String>,
+    /// A `library` protocol URL, when the book (or, failing that, a merged copy) has a local cover.
+    pub(crate) cover: Option<String>,
+    pub(crate) audiobook: bool,
+    /// Credited reading time from the effective (corrected) intervals, merged copies included.
+    pub(crate) seconds: f64,
+    pub(crate) last_read: Option<f64>,
+    pub(crate) tracking_excluded: bool,
+    pub(crate) sharing_excluded: bool,
+    /// The books merged into this one, each of which can be unmerged.
+    pub(crate) merged: Vec<MergedBook>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergedBook {
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) author: Option<String>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
-    books: Vec<BookView>,
+    pub(crate) books: Vec<BookView>,
 }
 
 impl Snapshot {
@@ -111,46 +126,51 @@ impl Library {
         self.with_store(|store| {
             let archive = store.archive().map_err(|e| e.to_string())?;
             let intervals = store.effective_intervals().map_err(|e| e.to_string())?;
-            let mut totals: HashMap<&str, (f64, f64)> = HashMap::new();
+            let resolver = MergeResolver::new(&archive.merges);
+            let known: HashSet<&str> = archive.books.iter().map(|b| b.id.as_str()).collect();
+            // A merge that points outside the journal leaves the book on its own.
+            let canonical = |id: &str| -> String {
+                let resolved = resolver.resolve(id);
+                if known.contains(resolved.as_str()) {
+                    resolved
+                } else {
+                    id.to_owned()
+                }
+            };
+            let mut totals: HashMap<String, (f64, f64)> = HashMap::new();
             for interval in &intervals {
                 if interval.disposition != IntervalDisposition::Credited {
                     continue;
                 }
                 let entry = totals
-                    .entry(interval.book_id.as_str())
+                    .entry(canonical(&interval.book_id))
                     .or_insert((0.0, f64::MIN));
                 entry.0 += interval.duration;
                 entry.1 = entry.1.max(interval.end.unix());
             }
+            let mut members: HashMap<String, Vec<&BookRecord>> = HashMap::new();
+            for book in &archive.books {
+                let group = canonical(&book.id);
+                if group != book.id {
+                    members.entry(group).or_default().push(book);
+                }
+            }
+            for group in members.values_mut() {
+                group.sort_by(|a, b| a.id.cmp(&b.id));
+            }
             let mut books: Vec<BookView> = archive
                 .books
                 .iter()
+                .filter(|book| canonical(&book.id) == book.id)
                 .map(|book| {
                     let (seconds, last) = totals
                         .get(book.id.as_str())
                         .copied()
                         .unwrap_or((0.0, f64::MIN));
-                    let edition_id = book
-                        .id
-                        .strip_prefix("epub:")
-                        .filter(|id| {
-                            self.paths
-                                .publications
-                                .join(id)
-                                .join("publication.json")
-                                .is_file()
-                        })
-                        .map(str::to_owned);
-                    let cover = book
-                        .cover_path
-                        .as_ref()
-                        .filter(|path| self.cover_file(path).is_some())
-                        .map(|_| {
-                            format!(
-                                "https://{COVER_SCHEME}.localhost/cover/{}",
-                                encode_component(&book.id)
-                            )
-                        });
+                    let merged = members.get(&book.id).map(Vec::as_slice).unwrap_or(&[]);
+                    let group = || std::iter::once(book).chain(merged.iter().copied());
+                    let edition_id = group().find_map(|b| self.local_edition(b));
+                    let cover = group().find_map(|b| self.cover_url(b));
                     BookView {
                         id: book.id.clone(),
                         title: book.title.clone(),
@@ -160,6 +180,16 @@ impl Library {
                         audiobook: book.resolved_format() == BookFormat::Audiobook,
                         seconds,
                         last_read: (last > f64::MIN).then_some(last * 1000.0),
+                        tracking_excluded: book.tracking_excluded,
+                        sharing_excluded: book.sharing_excluded,
+                        merged: merged
+                            .iter()
+                            .map(|b| MergedBook {
+                                id: b.id.clone(),
+                                title: b.title.clone(),
+                                author: b.author.clone(),
+                            })
+                            .collect(),
                     }
                 })
                 .collect();
@@ -171,6 +201,33 @@ impl Library {
             });
             Ok(Snapshot { books })
         })
+    }
+
+    /// The book's EPUB edition, when this device has it.
+    fn local_edition(&self, book: &BookRecord) -> Option<String> {
+        book.id
+            .strip_prefix("epub:")
+            .filter(|id| {
+                self.paths
+                    .publications
+                    .join(id)
+                    .join("publication.json")
+                    .is_file()
+            })
+            .map(str::to_owned)
+    }
+
+    /// `https://library.localhost/cover/<book id>`, when the book has a cover on this device.
+    fn cover_url(&self, book: &BookRecord) -> Option<String> {
+        book.cover_path
+            .as_ref()
+            .filter(|path| self.cover_file(path).is_some())
+            .map(|_| {
+                format!(
+                    "https://{COVER_SCHEME}.localhost/cover/{}",
+                    encode_component(&book.id)
+                )
+            })
     }
 
     /// Imports one EPUB and records it in the journal. Never opens a reader or credits reading.

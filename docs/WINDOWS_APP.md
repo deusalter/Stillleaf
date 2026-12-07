@@ -18,10 +18,13 @@ Working on Windows 11 today:
 - **History, Timeline, Reviews**: day/week/month/year history, finished books by year, quarter-star ratings, private reviews and Mark as finished. Recorded sessions can be excluded, re-timed, split or deleted, as corrections the journal keeps traceable.
 - **Discord**: optional Rich Presence through Discord's named pipe, off by default, showing the book in the reader in front as the Mac's built-in reader does.
 - **Settings**: reading goals, tracking on or off, open at sign-in (off by default, starts minimized), sync through a chosen folder, JSON and CSV export, backup and restore (a Mac backup restores here too), and Check for updates against `/updates/windows.json`.
+- **Books**: details for each book, merging duplicate copies (and unmerging), moving a session to another book, and per-book "don't track" and "don't show on Discord" switches.
+- **Welcome**: a first-launch welcome (what Stillleaf is, a daily goal, importing books), skipped for a journal that already has books.
+- **Data**: delete all data (books go to the Recycle Bin; this PC stops syncing; other devices keep theirs), and the open-source licences in Settings.
 - **Installer**: a 4.3 MB per-user NSIS installer (`.github/workflows/windows-release.yml` builds it from a `windows-v*` tag).
-- **Mac compatibility**: checked against files the Mac's own store wrote (`Tests/Fixtures/interop`).
+- **Mac compatibility**: checked against files the Mac's own store wrote (`Tests/Fixtures/interop`), and by a CI job (`mixed-sync`) where the Mac's own FolderSync and the Windows sync (`stillleaf-interop`) share one folder both ways.
 
-Still to come: merging books, moving a session to another book, code signing, a mixed Mac + Windows sync run on CI, and a Windows hardware pass (display scaling, screen reader).
+Still to come: buying the code-signing certificate (the release workflow signs as soon as one is configured, see [WINDOWS_RELEASE.md](WINDOWS_RELEASE.md)), reader-state transfer for a single book, audiobooks, and a Windows hardware pass (display scaling, screen reader).
 
 ## Build and run
 
