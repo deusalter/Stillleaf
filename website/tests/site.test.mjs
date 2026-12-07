@@ -23,6 +23,13 @@ const configured = {
   contactEmail: "hello@stillleaf.app",
   legal: { publisher: "Sample Publisher", effectiveDate: "2026-11-02" },
 };
+// Every owner decision left open, whatever the checked-in config has settled so far.
+const unset = {
+  ...site,
+  origin: null,
+  contactEmail: null,
+  legal: { publisher: null, effectiveDate: null },
+};
 
 test("checked-in site config is valid, local, and frozen", () => {
   assert.deepEqual(validateSite(site), []);
@@ -34,7 +41,7 @@ test("checked-in site config is valid, local, and frozen", () => {
 });
 
 test("publication requires every open decision to be made", () => {
-  const errors = validateSite(site, { requirePublication: true });
+  const errors = validateSite(unset, { requirePublication: true });
   for (const needle of ["origin", "contact", "publisher", "effective date"])
     assert.ok(
       errors.some((error) => error.toLowerCase().includes(needle)),
@@ -130,7 +137,7 @@ test("canonical and Open Graph URLs are absolute once the origin is known", () =
 
 test("tokens fill from config, show pending markers, and escape values", () => {
   const html = "{{contact}} {{publisher}} {{effective-date}} {{feed-path}} {{unknown}}";
-  const pending = fillTokens(html, site, local);
+  const pending = fillTokens(html, unset, local);
   assert.equal((pending.match(/class="pending-config"/g) ?? []).length, 3);
   assert.match(pending, /\/updates\/macos\.json/);
   assert.match(pending, /\{\{unknown\}\}/, "unknown tokens are left visible");
