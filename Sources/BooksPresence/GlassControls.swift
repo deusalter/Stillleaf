@@ -55,14 +55,19 @@ extension View {
 
 // MARK: - Segmented control
 
-/// One choice from a few, with a selection pill that slides between segments.
+/// One choice from a few, with a selection thumb that springs between segments.
 ///
 /// - `.value` marks a value choice (Pages or Minutes) with a solid accent pill.
+/// - `.raised` is the quiet settings look: a recessed track with a raised paper
+///   thumb, like a native segmented control but in the theme's colours.
 /// - `.navigation` switches a page's category and uses the same quiet accent tint
 ///   as the dashboard sidebar.
 /// - `.underline` marks the selected Settings category on a plain tab strip.
+///
+/// Unselected segments brighten on hover and give a little under the pointer when
+/// pressed. With Reduce Motion the thumb doesn't travel; it crossfades in place.
 struct GlassSegmentedControl<Value: Hashable>: View {
-    enum Style { case value, navigation, underline }
+    enum Style { case value, raised, navigation, underline }
 
     let label: String
     let options: [Value]
@@ -78,23 +83,46 @@ struct GlassSegmentedControl<Value: Hashable>: View {
     /// The control floats on the page (over the garden) instead of sitting inside a card,
     /// so its track is a glass surface rather than an inset well.
     var onGlass = false
+    /// The narrowest an equal segment may be, so related controls stacked in one column
+    /// can share a width. Longer labels still widen every segment rather than truncate.
+    var minSegmentWidth: CGFloat = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.nativePreviewReduceMotion) private var previewReduceMotion
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @FocusState private var focused: Value?
+    @State private var hovered: Value? = nil
     @Namespace private var pill
 
     var body: some View {
         let motionOff = previewReduceMotion ?? reduceMotion
-        HStack(spacing: style == .underline ? 20 : 2) {
+        let spacing: CGFloat = style == .underline ? 20 : 2
+        // Equal segments are measured by the widest label, so they stay equal even
+        // when the control is sized to fit (as it is on a settings row).
+        let layout = equalWidth && style != .underline
+            ? AnyLayout(EqualSegmentsLayout(spacing: spacing, minSegmentWidth: minSegmentWidth))
+            : AnyLayout(HStackLayout(spacing: spacing))
+        layout {
             ForEach(options, id: \.self) { option in
-                segment(option)
+                segment(option, motionOff: motionOff)
+                    .matchedGeometryEffect(id: option, in: pill, isSource: true)
+            }
+        }
+        .background {
+            // One thumb behind every segment that takes the selected segment's frame, so on
+            // its way it passes under the labels it crosses rather than over them.
+            if !motionOff, options.contains(selection) {
+                thumb.matchedGeometryEffect(id: selection, in: pill, isSource: false)
+                    .allowsHitTesting(false)
             }
         }
         .padding(style == .underline ? 0 : 3)
-        .modifier(SegmentedTrack(onGlass: onGlass, underline: style == .underline))
-        .animation(motionOff ? nil : ReadingMotion.selection, value: selection)
+        .modifier(SegmentedTrack(onGlass: onGlass, underline: style == .underline, quiet: style == .raised))
+        // Without motion the thumb is a plain view, so a short ease reads as a crossfade.
+        .animation(motionOff ? ReadingMotion.hover : ReadingMotion.selection, value: selection)
+        .animation(motionOff ? nil : ReadingMotion.hover, value: hovered)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
         .onMoveCommand { direction in
@@ -112,14 +140,15 @@ struct GlassSegmentedControl<Value: Hashable>: View {
         return (0..<count).contains(next) ? next : nil
     }
 
-    private func segment(_ option: Value) -> some View {
+    private func segment(_ option: Value, motionOff: Bool) -> some View {
         let selected = selection == option
-        let prominent = style == .value
-        let foreground: Color = selected ? (prominent ? ReadingPalette.onAccent : ReadingPalette.ink) : ReadingPalette.secondaryInk
+        let hovering = isEnabled && hovered == option && !selected
         return Button { selection = option } label: {
             HStack(spacing: 6) {
                 if let systemImage {
-                    Image(systemName: systemImage(option)).font(.system(size: 12, weight: .medium)).accessibilityHidden(true)
+                    Image(systemName: systemImage(option)).font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(iconColor(selected: selected, hovering: hovering))
+                        .accessibilityHidden(true)
                 }
                 Text(title(option)).lineLimit(1)
                 if marker?(option) == true {
@@ -128,37 +157,125 @@ struct GlassSegmentedControl<Value: Hashable>: View {
                 }
             }
             .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
-            .foregroundStyle(foreground)
-            .padding(.horizontal, style == .underline ? 2 : 14)
+            .foregroundStyle(foreground(selected: selected, hovering: hovering))
+            .padding(.horizontal, style == .underline ? 2 : (style == .raised ? 12 : 14))
             .frame(maxWidth: equalWidth ? .infinity : nil, minHeight: style == .underline ? 40 : 28)
-            .background {
-                if selected && style == .underline {
-                    VStack(spacing: 0) {
-                        Spacer()
-                        Rectangle().fill(ReadingPalette.accent).frame(height: 2)
-                    }
-                } else if selected {
-                    Capsule()
-                        .fill(prominent ? ReadingPalette.accent : ReadingPalette.accent.opacity(0.26))
-                        .overlay(Capsule().stroke(ReadingPalette.accent.opacity(prominent ? 0 : 0.35), lineWidth: 1))
-                        .matchedGeometryEffect(id: "pill", in: pill)
-                }
-            }
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GlassSegmentButtonStyle(selected: selected, hovering: hovering,
+                                             hoverFill: style != .underline, motionOff: motionOff))
+        // Without motion each segment draws its own thumb, which simply fades in place.
+        .background {
+            if selected && motionOff { thumb.allowsHitTesting(false) }
+        }
+        .onHover { inside in
+            if inside { hovered = option } else if hovered == option { hovered = nil }
+        }
         .focused($focused, equals: option)
         .overlay(Capsule().stroke(focused == option ? ReadingPalette.accent : .clear, lineWidth: 2))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .opacity(isEnabled ? 1 : 0.5)
     }
+
+    @ViewBuilder private var thumb: some View {
+        let dark = colorScheme == .dark
+        switch style {
+        case .underline:
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                Rectangle().fill(ReadingPalette.accent).frame(height: 2)
+            }
+        case .value:
+            Capsule().fill(ReadingPalette.accent)
+                .shadow(color: .black.opacity(dark ? 0.30 : 0.12), radius: 2, x: 0, y: 1)
+        case .raised:
+            // Paper in light mode; in dark mode the raised surface lifted by a little ink, so the
+            // thumb is lighter than the track. Both are opaque theme surfaces: the thumb hides the
+            // labels it slides past, and the garden legibility audit sees the label as backed.
+            Capsule().fill(dark ? ReadingPalette.elevated : ReadingPalette.paper)
+                .overlay { if dark { Capsule().fill(ReadingPalette.ink.opacity(0.16)) } }
+                .overlay(Capsule().stroke(contrast == .increased ? ReadingPalette.ink.opacity(0.55) : .clear, lineWidth: 1))
+                .shadow(color: .black.opacity(dark ? 0.32 : 0.10), radius: 2.5, x: 0, y: 1)
+        case .navigation:
+            Capsule()
+                .fill(ReadingPalette.accent.opacity(0.26))
+                .overlay(Capsule().stroke(ReadingPalette.accent.opacity(0.35), lineWidth: 1))
+        }
+    }
+
+    private func foreground(selected: Bool, hovering: Bool) -> Color {
+        if selected { return style == .value ? ReadingPalette.onAccent : ReadingPalette.ink }
+        return hovering ? ReadingPalette.ink : ReadingPalette.secondaryInk
+    }
+
+    /// On the raised thumb the selected symbol takes the accent, a small note of colour.
+    private func iconColor(selected: Bool, hovering: Bool) -> Color {
+        selected && style == .raised ? ReadingPalette.accent : foreground(selected: selected, hovering: hovering)
+    }
+}
+
+/// Hover and press feedback for one segment. The thumb is drawn outside this style,
+/// so only the label and the hover wash respond to a press, never the slide.
+private struct GlassSegmentButtonStyle: ButtonStyle {
+    let selected: Bool
+    let hovering: Bool
+    let hoverFill: Bool
+    let motionOff: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed
+        let wash: Double = selected ? 0 : (pressed ? 0.10 : (hovering ? 0.055 : 0))
+        return configuration.label
+            .scaleEffect(pressed && !motionOff ? 0.96 : 1)
+            .opacity(pressed ? 0.85 : 1)
+            .background {
+                if hoverFill { Capsule().fill(ReadingPalette.ink.opacity(wash)) }
+            }
+            .animation(motionOff ? nil : ReadingMotion.press, value: pressed)
+    }
+}
+
+/// Lays segments side by side at one shared width: the widest segment's ideal width
+/// when sized to fit, or an equal share of the width it is offered.
+private struct EqualSegmentsLayout: Layout {
+    var spacing: CGFloat
+    var minSegmentWidth: CGFloat = 0
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let natural = max(minSegmentWidth, sizes.map(\.width).max() ?? 0) * CGFloat(subviews.count) + gaps(subviews.count)
+        let height = sizes.map(\.height).max() ?? 0
+        if let width = proposal.width, width.isFinite { return CGSize(width: width, height: height) }
+        return CGSize(width: natural, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let width = max(0, (bounds.width - gaps(subviews.count)) / CGFloat(subviews.count))
+        var x = bounds.minX
+        for subview in subviews {
+            subview.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
+                          proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + spacing
+        }
+    }
+
+    private func gaps(_ count: Int) -> CGFloat { spacing * CGFloat(max(0, count - 1)) }
 }
 
 private struct SegmentedTrack: ViewModifier {
     let onGlass: Bool
     let underline: Bool
+    /// A raised-thumb track has no rim unless Increase Contrast asks for one.
+    let quiet: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+
     @ViewBuilder func body(content: Content) -> some View {
-        if underline { content } else if onGlass { content.glassSurface(cornerRadius: 20) } else { content.glassWell(Capsule()) }
+        if underline { content }
+        else if onGlass { content.glassSurface(cornerRadius: 20) }
+        else if quiet && contrast != .increased { content.glassWell(Capsule(), outline: .clear) }
+        else { content.glassWell(Capsule()) }
     }
 }
 

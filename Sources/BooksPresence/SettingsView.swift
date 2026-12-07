@@ -171,17 +171,16 @@ struct SettingsView: View {
     // MARK: Reading
 
     private var readingSettings: some View {
-        VStack(alignment: .leading, spacing: ReadingMetrics.Space.m) {
+        VStack(alignment: .leading, spacing: ReadingMetrics.Space.xl) {
             SettingsGroup("Daily reading goal") {
                 VStack(spacing: 0) {
                     SettingsRow(title: "Measure in", description: "Tracked and manually logged reading both count.") {
-                        Picker("Daily goal unit", selection: edited($drafts.dailyUnitDraft)) {
-                            Text("Pages").tag(DailyGoalUnit.pages)
-                            Text("Minutes").tag(DailyGoalUnit.minutes)
-                        }
-                        .labelsHidden().pickerStyle(.segmented).frame(width: 150)
+                        GlassSegmentedControl(
+                            label: "Daily goal unit", options: [DailyGoalUnit.pages, .minutes],
+                            selection: edited($drafts.dailyUnitDraft),
+                            title: { $0 == .pages ? "Pages" : "Minutes" }, style: .raised)
+                            .accessibilityIdentifier("settings-daily-goal-unit")
                     }
-                    SettingsDivider()
                     SettingsRow(title: "Daily target",
                                 description: "Changes apply from today.") {
                         if drafts.dailyUnitDraft == .pages {
@@ -200,7 +199,6 @@ struct SettingsView: View {
                         GlassSwitch(label: "Set a yearly books goal", isOn: edited($drafts.annualEnabledDraft))
                     }
                     if drafts.annualEnabledDraft {
-                        SettingsDivider()
                         SettingsRow(title: "Yearly target", description: "\(model.annualBooksFinished) books finished so far.") {
                             GlassNumberField(label: "Yearly books goal", unit: "books", text: edited($drafts.annualGoalDraft),
                                              range: ReadingGoalLimits.annualBooks, onCommit: { applyReadingDrafts() })
@@ -220,9 +218,7 @@ struct SettingsView: View {
                     SettingsRow(title: "Track reading", description: "Record active reading time and progress in Stillleaf and supported readers.") {
                         GlassSwitch(label: "Track reading", isOn: trackingBinding)
                     }
-                    SettingsDivider()
                     appleBooksAccess
-                    SettingsDivider()
                     SettingsRow(title: "Open at login", description: "Start Stillleaf when you log in to your Mac.") {
                         GlassSwitch(label: "Open at login", isOn: launchAtLoginBinding)
                     }
@@ -255,7 +251,7 @@ struct SettingsView: View {
     // MARK: Sharing
 
     private var discordSettings: some View {
-        VStack(alignment: .leading, spacing: ReadingMetrics.Space.m) {
+        VStack(alignment: .leading, spacing: ReadingMetrics.Space.xl) {
             SettingsGroup("Discord presence") {
                 VStack(alignment: .leading, spacing: 0) {
                     SettingsRow(title: "Share reading on Discord", description: "Show your book while reading in Stillleaf or Apple Books.") {
@@ -269,7 +265,6 @@ struct SettingsView: View {
                             Button("Set up") { showDiscordConnection = true }.controlSize(.small)
                         }
                     }
-                    SettingsDivider()
                     SettingsRow(title: "Find cover art automatically", description: "Look up public cover links for Discord. Your local images are never uploaded.") {
                         GlassSwitch(label: "Find cover art automatically", isOn: automaticPublicCoversBinding)
                     }
@@ -320,13 +315,12 @@ struct SettingsView: View {
     }
 
     private var dataSettings: some View {
-        VStack(alignment: .leading, spacing: ReadingMetrics.Space.m) {
+        VStack(alignment: .leading, spacing: ReadingMetrics.Space.xl) {
             SettingsGroup("Apple Books") {
                 VStack(spacing: 0) {
                     SettingsRow(title: "Sync finished books", description: "Bring completion dates from Apple Books into your library. No pages or reading time are added.") {
                         GlassSwitch(label: "Sync finished books", isOn: appleHistorySyncBinding)
                     }
-                    SettingsDivider()
                     SettingsRow(title: "Sync status", description: model.appleHistoryStatus) {
                         Button("Sync now") { model.syncAppleBooksHistory() }.controlSize(.small)
                             .disabled(!model.syncAppleBooksHistoryEnabled)
@@ -345,7 +339,6 @@ struct SettingsView: View {
                         }.controlSize(.small)
                     }
                     if model.sync.enabled {
-                        SettingsDivider()
                         SettingsRow(title: "Device sync", description: syncStatus) {
                             Button("Sync now") { model.syncNow() }.controlSize(.small).disabled(model.sync.running)
                         }
@@ -360,7 +353,6 @@ struct SettingsView: View {
                             Button("Restore backup…") { present(.restore) }
                         }.controlSize(.small)
                     }
-                    SettingsDivider()
                     SettingsRow(title: "Reading archive", description: "Import adds records without duplicating them. Restore replaces your local history.") {
                         HStack(spacing: ReadingMetrics.Space.s) {
                             Menu("Export…") {
@@ -378,11 +370,9 @@ struct SettingsView: View {
                     SettingsRow(title: "Trouble with tracking?", description: "Check permissions and recent tracking issues.") {
                         Button("Troubleshooting") { present(.trackingHelp) }.controlSize(.small)
                     }
-                    SettingsDivider()
                     SettingsRow(title: "Welcome tour", description: "Replay the introduction to Stillleaf.") {
                         Button("Show tour") { model.showOnboarding() }.controlSize(.small)
                     }
-                    SettingsDivider()
                     SettingsRow(title: "Open-source licences", description: "The libraries and fonts inside the built-in reader.") {
                         Button("View") { ThirdPartyNoticesWindow.shared.show() }.controlSize(.small)
                     }
@@ -456,7 +446,8 @@ struct SettingsView: View {
         }
         .padding(.horizontal, ReadingMetrics.Space.l).padding(.vertical, ReadingMetrics.Space.m)
         .background(ReadingPalette.surface, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReadingPalette.border))
+        // A soft lift instead of an outline sets the floating bar off the page.
+        .shadow(color: .black.opacity(0.14), radius: 14, x: 0, y: 6)
         .id(theme.revision)
     }
 
@@ -466,7 +457,7 @@ struct SettingsView: View {
             .foregroundStyle(applyFailed ? ReadingPalette.warning : ReadingPalette.accent)
             .padding(.horizontal, ReadingMetrics.Space.l).padding(.vertical, ReadingMetrics.Space.s + 2)
             .background(ReadingPalette.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(ReadingPalette.border))
+            .shadow(color: .black.opacity(0.14), radius: 12, x: 0, y: 5)
             .id(theme.revision)
             .accessibilityElement(children: .combine)
     }

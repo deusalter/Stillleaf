@@ -79,6 +79,10 @@ func renderUIPreviews(to destination: URL) throws {
     let filter = arguments.firstIndex(of: "--preview-filter").flatMap { index in
         index + 1 < arguments.count ? Set(arguments[index + 1].split(separator: ",").map(String.init)) : nil
     }
+    if filter == ["segmented-motion"] {
+        try renderSegmentedMotion(to: destination)
+        return
+    }
     if CommandLine.arguments.contains("--history-atlas") {
         try renderHistoryAtlasPreviews(to: destination)
         return
