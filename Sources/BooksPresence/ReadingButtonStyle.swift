@@ -5,9 +5,10 @@ import AppKit
 ///
 /// On macOS a SwiftUI `Menu` is an AppKit pull-down `NSPopUpButton` that sizes itself to its
 /// label, and AppKit flattens the label to a title and image, so padding and backgrounds cannot
-/// be moved inside it. The pill is therefore drawn around the native control, and every click on
-/// the pill outside the control is forwarded to it, so the whole visible pill opens the menu.
-/// Keyboard focus, Space/Return and VoiceOver still go to the one native popup button.
+/// be moved inside it. The pill is therefore drawn around the native control, and an AppKit view
+/// behind it hands a press anywhere else on the pill to that control, so the whole visible pill
+/// opens the menu on mouse-down, just as the label does. Keyboard focus, Space/Return and
+/// VoiceOver still go to the one native popup button.
 struct ReadingMenuStyle: MenuStyle {
     func makeBody(configuration: Configuration) -> some View {
         ReadingMenuBody(configuration: configuration)
@@ -20,7 +21,6 @@ private struct ReadingMenuBody: View {
     @Environment(\.isFocused) private var isFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
-    @State private var trigger = ReadingMenuTrigger()
 
     var body: some View {
         let lit = hovering && isEnabled
@@ -34,79 +34,76 @@ private struct ReadingMenuBody: View {
             .foregroundStyle(ReadingPalette.ink)
             .tint(ReadingPalette.ink)
             .fixedSize(horizontal: false, vertical: true)
-            // Marks where the native popup sits so clicks on the rest of the pill can reach it.
-            .background { ReadingMenuAnchor(trigger: trigger) }
             .padding(.horizontal, 12).padding(.vertical, 6)
             .frame(minHeight: 30)
-            // Behind the native control: catches only clicks that miss it (the pill's padding).
-            .background {
-                Capsule()
-                    .fill(ReadingPalette.ink.opacity(lit ? 0.06 : 0))
-                    .contentShape(Capsule())
-                    .onTapGesture { if isEnabled { trigger.open() } }
-                    .accessibilityHidden(true)
-            }
+            // Behind the native control and as large as the pill: it only receives the presses
+            // that miss the control, which is to say the pill's padding.
+            .background { ReadingMenuPillPress(enabled: isEnabled).accessibilityHidden(true) }
+            .background(Capsule().fill(ReadingPalette.ink.opacity(lit ? 0.06 : 0)))
             .nativeMenuSurface(hovering: lit)
             .overlay(Capsule().stroke(isFocused ? ReadingPalette.accent : .clear, lineWidth: 2).allowsHitTesting(false))
-            .contentShape(Capsule())
             .opacity(isEnabled ? 1 : 0.42)
             .onHover { hovering = $0 }
             .animation(reduceMotion ? nil : ReadingMotion.hover, value: hovering)
     }
 }
 
-/// Holds the anchor view placed exactly behind the native menu control.
-private final class ReadingMenuTrigger {
-    weak var anchor: NSView?
+/// Receives presses on a reading menu pill around its native control and opens that control's
+/// menu at once, as a press on the control does. A plain NSView, so it is not an accessibility
+/// element and never takes focus.
+private struct ReadingMenuPillPress: NSViewRepresentable {
+    let enabled: Bool
 
-    /// Opens the native popup that sits over the anchor, as a click on it would.
-    func open() {
-        guard let anchor, let window = anchor.window else { return }
-        let center = anchor.convert(NSPoint(x: anchor.bounds.midX, y: anchor.bounds.midY), to: nil)
-        // Search outward from the anchor so the nearest popup covering it wins.
-        var scope = anchor.superview
-        while let view = scope {
-            if let popup = Self.popup(in: view, containing: center) {
-                // Leave the tap gesture before AppKit starts its modal menu tracking.
-                DispatchQueue.main.async { popup.performClick(nil) }
-                return
-            }
-            if view === window.contentView { return }
-            scope = view.superview
-        }
+    func makeNSView(context: Context) -> ReadingMenuPillPressView { ReadingMenuPillPressView() }
+
+    func updateNSView(_ view: ReadingMenuPillPressView, context: Context) { view.enabled = enabled }
+}
+
+private final class ReadingMenuPillPressView: NSView {
+    var enabled = true
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard enabled, let superview, frame.contains(point) else { return nil }
+        // The pill is a capsule; a press in the square corners outside it is not on the pill.
+        let local = convert(point, from: superview)
+        let radius = min(bounds.height, bounds.width) / 2
+        return NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).contains(local) ? self : nil
     }
 
-    private static func popup(in view: NSView, containing point: NSPoint) -> NSPopUpButton? {
-        if view.isHidden { return nil }
-        if let button = view as? NSPopUpButton, button.isEnabled,
-           button.convert(button.bounds, to: nil).contains(point) {
-            return button
-        }
-        for subview in view.subviews.reversed() {
-            if let found = popup(in: subview, containing: point) { return found }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        nativeControl()?.acceptsFirstMouse(for: event) ?? false
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let control = nativeControl() else { return super.mouseDown(with: event) }
+        // Runs the popup's own menu tracking, the same path as Space or a click on its label.
+        control.performClick(nil)
+    }
+
+    /// The pill's popup: the nearest enabled popup button whose centre lies inside this view.
+    private func nativeControl() -> NSPopUpButton? {
+        guard let window else { return nil }
+        let pill = convert(bounds, to: nil)
+        var scope = superview
+        while let view = scope {
+            if let found = Self.popup(in: view, centeredIn: pill) { return found }
+            if view === window.contentView { return nil }
+            scope = view.superview
         }
         return nil
     }
-}
 
-/// An inert AppKit view that never takes clicks (and, as a plain NSView, is not an accessibility
-/// element); it only gives the trigger a place in the window's view tree matching the native control.
-private struct ReadingMenuAnchor: NSViewRepresentable {
-    let trigger: ReadingMenuTrigger
-
-    func makeNSView(context: Context) -> NSView {
-        let view = ReadingMenuAnchorView()
-        trigger.anchor = view
-        return view
+    private static func popup(in view: NSView, centeredIn pill: NSRect) -> NSPopUpButton? {
+        if view.isHidden { return nil }
+        if let button = view as? NSPopUpButton, button.isEnabled {
+            let frame = button.convert(button.bounds, to: nil)
+            if pill.contains(NSPoint(x: frame.midX, y: frame.midY)) { return button }
+        }
+        for subview in view.subviews.reversed() {
+            if let found = popup(in: subview, centeredIn: pill) { return found }
+        }
+        return nil
     }
-
-    func updateNSView(_ view: NSView, context: Context) {
-        trigger.anchor = view
-    }
-}
-
-private final class ReadingMenuAnchorView: NSView {
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// A compact native button treatment for reading actions. Button roles remain intact for VoiceOver,

@@ -83,6 +83,9 @@ struct GlassSegmentedControl<Value: Hashable>: View {
     /// The control floats on the page (over the garden) instead of sitting inside a card,
     /// so its track is a glass surface rather than an inset well.
     var onGlass = false
+    /// The narrowest an equal segment may be, so related controls stacked in one column
+    /// can share a width. Longer labels still widen every segment rather than truncate.
+    var minSegmentWidth: CGFloat = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.nativePreviewReduceMotion) private var previewReduceMotion
@@ -99,11 +102,20 @@ struct GlassSegmentedControl<Value: Hashable>: View {
         // Equal segments are measured by the widest label, so they stay equal even
         // when the control is sized to fit (as it is on a settings row).
         let layout = equalWidth && style != .underline
-            ? AnyLayout(EqualSegmentsLayout(spacing: spacing))
+            ? AnyLayout(EqualSegmentsLayout(spacing: spacing, minSegmentWidth: minSegmentWidth))
             : AnyLayout(HStackLayout(spacing: spacing))
         layout {
             ForEach(options, id: \.self) { option in
                 segment(option, motionOff: motionOff)
+                    .matchedGeometryEffect(id: option, in: pill, isSource: true)
+            }
+        }
+        .background {
+            // One thumb behind every segment that takes the selected segment's frame, so on
+            // its way it passes under the labels it crosses rather than over them.
+            if !motionOff, options.contains(selection) {
+                thumb.matchedGeometryEffect(id: selection, in: pill, isSource: false)
+                    .allowsHitTesting(false)
             }
         }
         .padding(style == .underline ? 0 : 3)
@@ -152,12 +164,9 @@ struct GlassSegmentedControl<Value: Hashable>: View {
         }
         .buttonStyle(GlassSegmentButtonStyle(selected: selected, hovering: hovering,
                                              hoverFill: style != .underline, motionOff: motionOff))
-        // The thumb sits behind the button rather than inside its label, so a press
-        // never borrows the slide's animation.
+        // Without motion each segment draws its own thumb, which simply fades in place.
         .background {
-            if selected {
-                thumb.modifier(SlidingSelection(id: "segment-thumb", namespace: pill, slides: !motionOff))
-            }
+            if selected && motionOff { thumb.allowsHitTesting(false) }
         }
         .onHover { inside in
             if inside { hovered = option } else if hovered == option { hovered = nil }
@@ -180,8 +189,11 @@ struct GlassSegmentedControl<Value: Hashable>: View {
             Capsule().fill(ReadingPalette.accent)
                 .shadow(color: .black.opacity(dark ? 0.30 : 0.12), radius: 2, x: 0, y: 1)
         case .raised:
-            // Paper in light mode; in dark mode a lift of ink, so the thumb is lighter than the track.
-            Capsule().fill(dark ? ReadingPalette.ink.opacity(0.16) : ReadingPalette.canvas)
+            // Paper in light mode; in dark mode the raised surface lifted by a little ink, so the
+            // thumb is lighter than the track. Both are opaque theme surfaces: the thumb hides the
+            // labels it slides past, and the garden legibility audit sees the label as backed.
+            Capsule().fill(dark ? ReadingPalette.elevated : ReadingPalette.paper)
+                .overlay { if dark { Capsule().fill(ReadingPalette.ink.opacity(0.16)) } }
                 .overlay(Capsule().stroke(contrast == .increased ? ReadingPalette.ink.opacity(0.55) : .clear, lineWidth: 1))
                 .shadow(color: .black.opacity(dark ? 0.32 : 0.10), radius: 2.5, x: 0, y: 1)
         case .navigation:
@@ -202,8 +214,8 @@ struct GlassSegmentedControl<Value: Hashable>: View {
     }
 }
 
-/// Hover and press feedback for one segment. The selected segment's thumb is drawn
-/// outside this style, so only the label and the hover wash respond to the press.
+/// Hover and press feedback for one segment. The thumb is drawn outside this style,
+/// so only the label and the hover wash respond to a press, never the slide.
 private struct GlassSegmentButtonStyle: ButtonStyle {
     let selected: Bool
     let hovering: Bool
@@ -227,11 +239,12 @@ private struct GlassSegmentButtonStyle: ButtonStyle {
 /// when sized to fit, or an equal share of the width it is offered.
 private struct EqualSegmentsLayout: Layout {
     var spacing: CGFloat
+    var minSegmentWidth: CGFloat = 0
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard !subviews.isEmpty else { return .zero }
         let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        let natural = (sizes.map(\.width).max() ?? 0) * CGFloat(subviews.count) + gaps(subviews.count)
+        let natural = max(minSegmentWidth, sizes.map(\.width).max() ?? 0) * CGFloat(subviews.count) + gaps(subviews.count)
         let height = sizes.map(\.height).max() ?? 0
         if let width = proposal.width, width.isFinite { return CGSize(width: width, height: height) }
         return CGSize(width: natural, height: height)
@@ -249,22 +262,6 @@ private struct EqualSegmentsLayout: Layout {
     }
 
     private func gaps(_ count: Int) -> CGFloat { spacing * CGFloat(max(0, count - 1)) }
-}
-
-/// Shares one selection mark between sibling views so it travels from the old choice
-/// to the new one. With `slides` off it is an ordinary view, which fades in place.
-struct SlidingSelection: ViewModifier {
-    let id: String
-    let namespace: Namespace.ID?
-    let slides: Bool
-
-    @ViewBuilder func body(content: Content) -> some View {
-        if slides, let namespace {
-            content.matchedGeometryEffect(id: id, in: namespace)
-        } else {
-            content
-        }
-    }
 }
 
 private struct SegmentedTrack: ViewModifier {
