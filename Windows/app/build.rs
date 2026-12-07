@@ -1,4 +1,22 @@
 fn main() {
+    // The build number the update check compares, as the Mac stamps CFBundleVersion: the number of
+    // commits on this history, so each later commit on main gets a larger one. Release builds may
+    // set STILLLEAF_BUILD explicitly; an export without git history builds as 0.
+    let build = std::env::var("STILLLEAF_BUILD").ok().unwrap_or_else(|| {
+        std::process::Command::new("git")
+            .args(["rev-list", "--count", "HEAD"])
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .and_then(|out| String::from_utf8(out.stdout).ok())
+            .map(|text| text.trim().to_owned())
+            .filter(|text| text.parse::<u64>().is_ok())
+            .unwrap_or_else(|| "0".into())
+    });
+    println!("cargo:rustc-env=STILLLEAF_BUILD={build}");
+    println!("cargo:rerun-if-env-changed=STILLLEAF_BUILD");
+    println!("cargo:rerun-if-env-changed=STILLLEAF_UPDATE_FEED_URL");
+
     // Declaring the app's commands makes Tauri's permission system cover them, so each window
     // gets only what its capability grants (reader windows may only report reader events).
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
@@ -13,6 +31,8 @@ fn main() {
             "choose_sync_folder",
             "sync_now",
             "stop_syncing",
+            "open_at_login",
+            "set_open_at_login",
             "export_history",
             "export_csv",
             "backup_history",
@@ -26,6 +46,9 @@ fn main() {
             "save_book_review",
             "mark_book_finished",
             "start_view",
+            "about_build",
+            "check_for_updates",
+            "open_update_page",
         ]),
     ))
     .expect("failed to run tauri-build");

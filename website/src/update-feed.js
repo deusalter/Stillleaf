@@ -47,15 +47,45 @@ export function macUpdateFeed(release, site) {
 }
 
 /**
+ * The releasable Windows entry, or null when no Windows feed should be published.
+ * @param {readonly import("./releases.js").Release[]} releases
+ * @param {{origin: string|null}} site
+ */
+export function publishedWindowsRelease(releases, site) {
+  if (!site?.origin) return null;
+  const windows = releases.find((release) => release?.id === "windows");
+  return windows && getDownload(windows) ? windows : null;
+}
+
+/**
+ * The Windows app's feed: the same format as the Mac's, naming the Windows app, so neither app can
+ * be offered the other's download.
+ * @param {import("./releases.js").Release} release A release that passed `getDownload`.
+ * @param {{origin: string, updates: {windows: {bundleIdentifier: string}}}} site
+ * @returns {string}
+ */
+export function windowsUpdateFeed(release, site) {
+  return macUpdateFeed(release, {
+    ...site,
+    updates: { ...site.updates, bundleIdentifier: site.updates.windows.bundleIdentifier },
+  });
+}
+
+/**
  * Files to emit, relative to the site root. Empty while nothing is published.
  * @param {readonly import("./releases.js").Release[]} releases
  * @param {import("./site-config.js").SiteConfig} site
  * @returns {{fileName: string, source: string}[]}
  */
 export function updateFeedFiles(releases, site) {
-  const release = publishedMacRelease(releases, site);
-  if (!release) return [];
-  return [
-    { fileName: site.updates.feedPath.slice(1), source: macUpdateFeed(release, site) },
-  ];
+  const files = [];
+  const mac = publishedMacRelease(releases, site);
+  if (mac) files.push({ fileName: site.updates.feedPath.slice(1), source: macUpdateFeed(mac, site) });
+  const windows = publishedWindowsRelease(releases, site);
+  if (windows)
+    files.push({
+      fileName: site.updates.windows.feedPath.slice(1),
+      source: windowsUpdateFeed(windows, site),
+    });
+  return files;
 }

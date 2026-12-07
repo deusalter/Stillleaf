@@ -164,6 +164,7 @@
     <section class="card settings-group" aria-labelledby="tracking-title">
       <h2 id="tracking-title">Tracking</h2>
       <label class="check"><input id="tracking-on" type="checkbox"> Track reading</label>
+      <label class="check"><input id="open-at-login" type="checkbox"> Open Stillleaf when I sign in</label>
       <p class="hint">Time counts only while a book is open in front of you. It pauses when you switch away, lock this PC, or it sleeps. Nothing is guessed from typing or the mouse.</p>
       <p class="hint">Calendar days use this PC's time zone: <strong id="timezone"></strong>.</p>
     </section>
@@ -191,6 +192,17 @@
       </div>
       <p class="hint">A backup from Stillleaf on a Mac restores here too.</p>
       <p class="hint">Data folder: <span id="data-folder" class="mono"></span></p>
+    </section>
+
+    <section class="card settings-group" aria-labelledby="updates-title">
+      <h2 id="updates-title">Updates</h2>
+      <p id="about-version" class="hint"></p>
+      <p id="update-result" class="hint" role="status"></p>
+      <div class="actions">
+        <button type="button" id="check-updates">Check for updates</button>
+        <button type="button" id="open-update" class="primary" hidden>Open download page</button>
+      </div>
+      <p class="hint">Checking asks the Stillleaf website whether a newer version exists. The request carries only the app version. Stillleaf never downloads or installs anything itself.</p>
     </section>
   </div>
 </section>

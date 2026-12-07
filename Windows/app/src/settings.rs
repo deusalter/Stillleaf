@@ -493,6 +493,27 @@ pub mod commands {
         ))
     }
 
+    /// Whether Stillleaf starts (minimized) when you sign in to Windows.
+    #[tauri::command]
+    pub fn open_at_login(app: AppHandle) -> Result<bool, String> {
+        use tauri_plugin_autostart::ManagerExt;
+        app.autolaunch().is_enabled().map_err(|e| e.to_string())
+    }
+
+    /// Off by default on Windows: reading time only counts in Stillleaf's own reader, so it needs
+    /// no background start. Uses this user's Run key; no administrator rights.
+    #[tauri::command]
+    pub fn set_open_at_login(app: AppHandle, enabled: bool) -> Result<bool, String> {
+        use tauri_plugin_autostart::ManagerExt;
+        let launcher = app.autolaunch();
+        if enabled {
+            launcher.enable().map_err(|e| e.to_string())?;
+        } else {
+            launcher.disable().map_err(|e| e.to_string())?;
+        }
+        launcher.is_enabled().map_err(|e| e.to_string())
+    }
+
     /// Stops syncing from this PC. Nothing is deleted, here or in the folder.
     #[tauri::command]
     pub fn stop_syncing(settings: State<'_, Arc<Settings>>) -> Result<(), String> {

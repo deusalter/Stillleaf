@@ -35,6 +35,7 @@ export async function refreshSettings() {
     $("annual-books").value = s.annualBooks != null ? String(s.annualBooks) : "12";
     updateAnnualField();
     $("tracking-on").checked = s.trackingEnabled;
+    $("open-at-login").checked = await invoke("open_at_login").catch(() => false);
     $("timezone").textContent = s.timezone;
     $("data-folder").textContent = s.dataFolder;
     showSync(s.syncFolder, s.lastSync);
@@ -66,6 +67,16 @@ $("tracking-on").addEventListener("change", async (event) => {
   try {
     await invoke("set_tracking", { enabled: event.target.checked });
     say(event.target.checked ? "Reading is tracked again." : "Tracking is off. Nothing new is recorded until you turn it back on.");
+  } catch (error) {
+    event.target.checked = !event.target.checked;
+    say(String(error), true);
+  }
+});
+
+$("open-at-login").addEventListener("change", async (event) => {
+  try {
+    event.target.checked = await invoke("set_open_at_login", { enabled: event.target.checked });
+    say(event.target.checked ? "Stillleaf will open, minimized, when you sign in." : "Stillleaf won't open when you sign in.");
   } catch (error) {
     event.target.checked = !event.target.checked;
     say(String(error), true);
@@ -116,3 +127,27 @@ $("restore").addEventListener("click", (e) =>
     await refreshSettings();
   }),
 );
+
+// --- Updates -----------------------------------------------------------------------------------
+
+async function showAbout() {
+  try {
+    const about = await invoke("about_build");
+    $("about-version").textContent = `Stillleaf ${about.version} (build ${about.build})`;
+    $("check-updates").hidden = !about.canCheck;
+    if (!about.canCheck) $("update-result").textContent = "This build does not check for updates.";
+  } catch {
+    $("about-version").textContent = "";
+  }
+}
+showAbout();
+
+$("check-updates").addEventListener("click", (e) =>
+  busy(e.currentTarget, async () => {
+    const status = await invoke("check_for_updates");
+    $("update-result").textContent = status.message;
+    $("update-result").classList.toggle("failed", status.state === "failed");
+    $("open-update").hidden = status.state !== "available";
+  }),
+);
+$("open-update").addEventListener("click", (e) => busy(e.currentTarget, () => invoke("open_update_page")));

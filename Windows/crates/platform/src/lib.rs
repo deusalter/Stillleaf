@@ -94,6 +94,19 @@ pub fn idle_seconds() -> f64 {
     }
 }
 
+/// This PC's Windows version as (major, minor, build), e.g. (10, 0, 26100) for Windows 11 24H2.
+/// Read with RtlGetVersion, which is not subject to the compatibility shims GetVersionEx has.
+pub fn system_version() -> (i64, i64, i64) {
+    #[cfg(windows)]
+    {
+        win::system_version()
+    }
+    #[cfg(not(windows))]
+    {
+        (0, 0, 0)
+    }
+}
+
 /// Tells the person why Stillleaf cannot start, when there is no window yet to say it in.
 pub fn show_startup_error(message: &str) {
     #[cfg(windows)]
@@ -316,6 +329,21 @@ mod win {
         }
     }
 
+    pub fn system_version() -> (i64, i64, i64) {
+        use windows::Wdk::System::SystemServices::RtlGetVersion;
+        use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
+        let mut info = OSVERSIONINFOW {
+            dwOSVersionInfoSize: std::mem::size_of::<OSVERSIONINFOW>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: RtlGetVersion fills the structure whose size it is given.
+        let status = unsafe { RtlGetVersion(&mut info) };
+        if status.is_err() {
+            return (0, 0, 0);
+        }
+        (info.dwMajorVersion as i64, info.dwMinorVersion as i64, info.dwBuildNumber as i64)
+    }
+
     pub fn message_box(title: &str, message: &str) {
         use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
         let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
@@ -371,6 +399,14 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(windows)]
+    fn reads_a_windows_10_or_later_version() {
+        let (major, _, build) = system_version();
+        assert_eq!(major, 10, "Windows 10 and 11 both report major version 10");
+        assert!(build >= 10_240, "build {build}");
+    }
 
     #[test]
     fn uptime_moves_forward() {

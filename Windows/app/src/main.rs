@@ -8,6 +8,7 @@ mod reader_protocol;
 mod settings;
 mod today;
 mod tracker;
+mod updates;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -325,7 +326,14 @@ fn main() {
             open_from_explorer(app, &argv);
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        // Sign-in starts pass --minimized, so the Library waits in the taskbar instead of popping up.
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--minimized"]),
+        ))
         .manage(ReaderSessions::default())
+        .manage(updates::Updates::default())
         .manage(journal_views::HistoryNavigation::default())
         .register_uri_scheme_protocol(SCHEME, |ctx, request| {
             ctx.app_handle().state::<ReaderSessions>().respond(&request)
@@ -350,6 +358,11 @@ fn main() {
             settings::commands::choose_sync_folder,
             settings::commands::sync_now,
             settings::commands::stop_syncing,
+            settings::commands::open_at_login,
+            settings::commands::set_open_at_login,
+            updates::commands::about_build,
+            updates::commands::check_for_updates,
+            updates::commands::open_update_page,
             settings::commands::export_history,
             settings::commands::export_csv,
             settings::commands::backup_history,
@@ -383,6 +396,11 @@ fn main() {
             // An .epub double-clicked in File Explorer starts Stillleaf with its path.
             let argv: Vec<String> = std::env::args().collect();
             open_from_explorer(app.handle(), &argv);
+            if argv.iter().any(|a| a == "--minimized") {
+                if let Some(window) = app.get_webview_window("library") {
+                    let _ = window.minimize();
+                }
+            }
             // Development smoke: open a reader at launch to check the protocol and the event bridge.
             #[cfg(debug_assertions)]
             if std::env::var_os("STILLLEAF_OPEN_SAMPLE_READER").is_some() {
