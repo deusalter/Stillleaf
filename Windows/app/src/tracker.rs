@@ -327,6 +327,23 @@ impl Tracker {
         }
     }
 
+    /// For Discord sharing (`discord.rs`): the engine's snapshot, and the ready reader in front only
+    /// while nothing (tracking off, lock, sleep, a dark display, a storage failure) stops reading.
+    pub fn presence(&self) -> TrackerPresence {
+        let system = self.system.state();
+        let state = self.state.lock().unwrap();
+        let eligible = state.failure.is_none() && self.pause_reason(&state, system).is_none();
+        TrackerPresence {
+            snapshot: state.engine.snapshot().clone(),
+            front_book: eligible
+                .then(|| state.readers.values().find(|r| r.ready && in_front(r.hwnd)))
+                .flatten()
+                .map(|r| r.book.clone()),
+            readers_open: !state.readers.is_empty(),
+            tracking_enabled: state.enabled,
+        }
+    }
+
     /// Track reading on or off. Off ends the running session at once.
     pub fn set_enabled(&self, enabled: bool) {
         self.state.lock().unwrap().enabled = enabled;
@@ -379,6 +396,14 @@ pub struct TrackerStatus {
     session_seconds: f64,
     failure: Option<String>,
     pub timezone_id: String,
+}
+
+/// What Discord sharing needs from the tracker; see `Tracker::presence`.
+pub struct TrackerPresence {
+    pub snapshot: stillleaf_rules::tracking::TrackerSnapshot,
+    pub front_book: Option<BookRecord>,
+    pub readers_open: bool,
+    pub tracking_enabled: bool,
 }
 
 /// `EPUBReaderWindow.receiveProgress`: a fresh event (observed between one second ahead and three seconds

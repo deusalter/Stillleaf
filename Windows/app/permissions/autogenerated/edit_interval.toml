@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-edit-interval"
+description = "Enables the edit_interval command without any pre-configured scope."
+commands.allow = ["edit_interval"]
+
+[[permission]]
+identifier = "deny-edit-interval"
+description = "Denies the edit_interval command without any pre-configured scope."
+commands.deny = ["edit_interval"]

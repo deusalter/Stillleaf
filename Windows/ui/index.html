@@ -183,6 +183,21 @@
       </div>
     </section>
 
+    <section class="card settings-group sharing" aria-labelledby="sharing-title">
+      <h2 id="sharing-title">Sharing</h2>
+      <label class="check"><input id="discord-on" type="checkbox"> Share reading on Discord</label>
+      <p class="hint">Shows the book open in Stillleaf on your Discord profile, through the Discord app on this PC. Switching away, locking this PC or closing the book clears it, and so do 20 minutes without reading. Off unless you turn it on.</p>
+      <p id="discord-status" class="hint discord-status" role="status"></p>
+      <form id="discord-form" class="sharing-form" autocomplete="off">
+        <label class="field">Discord Application ID <input id="discord-app-id" type="text" inputmode="numeric" spellcheck="false" maxlength="32" placeholder="Application ID"></label>
+        <p class="hint">From your application in the Discord Developer Portal (<span class="mono">discord.com/developers/applications</span>). It is not a token; Stillleaf never signs in to Discord.</p>
+        <label class="field">Fallback artwork (optional) <input id="discord-asset" type="text" spellcheck="false" maxlength="128" placeholder="Uploaded asset key"></label>
+        <p class="hint">The name of an image uploaded to that application. Leave it blank if you haven't uploaded one; your covers are never uploaded.</p>
+        <div class="actions"><button type="submit" id="discord-save">Save Discord details</button></div>
+        <p id="discord-last" class="hint" hidden></p>
+      </form>
+    </section>
+
     <section class="card settings-group" aria-labelledby="data-title">
       <h2 id="data-title">Your data</h2>
       <p class="hint">Everything stays on this PC unless you sync or export it. Exports and backups you save elsewhere are yours to keep or delete.</p>
@@ -245,5 +260,6 @@
 </dialog>
 
 <script type="module" src="app.js"></script>
+<script type="module" src="discord.js"></script>
 </body>
 </html>

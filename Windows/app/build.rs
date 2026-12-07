@@ -50,6 +50,14 @@ fn main() {
             "check_for_updates",
             "open_update_page",
             "add_reading",
+            "remove_book",
+            "delete_sessions",
+            "set_interval_credited",
+            "split_interval",
+            "edit_interval",
+            "discord_settings",
+            "set_discord_sharing",
+            "save_discord_details",
         ]),
     ))
     .expect("failed to run tauri-build");

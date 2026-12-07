@@ -206,6 +206,10 @@ pub struct Lane {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionPart {
+    /// The effective interval this part shows, for corrections; its own bounds may cross midnight.
+    interval_id: String,
+    interval_start: SwiftDate,
+    interval_end: SwiftDate,
     start: SwiftDate,
     end: SwiftDate,
     seconds: f64,
@@ -216,6 +220,8 @@ pub struct SessionPart {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
+    /// The recorded sessions this group shows; deleting the group deletes each of them.
+    session_ids: Vec<String>,
     book_id: String,
     /// Clipped to the day.
     start: SwiftDate,
@@ -449,6 +455,15 @@ fn day_detail(
                 }
             }
             Session {
+                session_ids: {
+                    let mut ids: Vec<String> = vec![];
+                    for interval in &s.session.intervals {
+                        if !ids.contains(&interval.session_id) {
+                            ids.push(interval.session_id.clone());
+                        }
+                    }
+                    ids
+                },
                 book_id: s.session.book_id.clone(),
                 start: if s.session.start > period.start {
                     s.session.start
@@ -470,6 +485,9 @@ fn day_detail(
                     .slices
                     .iter()
                     .map(|slice| SessionPart {
+                        interval_id: slice.interval.id.clone(),
+                        interval_start: slice.interval.start,
+                        interval_end: slice.interval.end,
                         start: slice.start,
                         end: slice.end,
                         seconds: slice.seconds,

@@ -1,6 +1,8 @@
 // No console window behind the app in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod corrections;
+mod discord;
 mod journal_views;
 mod library;
 mod manual;
@@ -153,6 +155,52 @@ fn today_summary(
         today,
         tracker: status,
     })
+}
+
+/// Removes a book and its reading history from this PC (and, through sync, from other devices). An
+/// imported EPUB goes to the Recycle Bin, with its saved place, bookmarks and highlights.
+#[tauri::command]
+async fn remove_book(app: AppHandle, book_id: String) -> Result<(), String> {
+    let library = app.state::<Arc<Library>>();
+    let tracker = app.state::<Arc<Tracker>>();
+    if tracker.recording() {
+        return Err("Close the book you're reading first.".into());
+    }
+    let edition = book_id
+        .strip_prefix("epub:")
+        .filter(|id| stillleaf_epub::is_edition_id(id))
+        .map(str::to_owned);
+    if let Some(edition) = &edition {
+        if app
+            .state::<ReaderSessions>()
+            .open_editions()
+            .contains(edition)
+        {
+            return Err("Close this book's reader window first.".into());
+        }
+        if library.paths.publications.join(edition).is_dir() {
+            stillleaf_epub::remove_publication(
+                &library.paths.publications,
+                edition,
+                None,
+                |path| {
+                    trash::delete(path).map_err(std::io::Error::other)?;
+                    Ok(path.to_path_buf())
+                },
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        for name in [format!("{edition}.json"), format!("{edition}.json.bak")] {
+            let _ = std::fs::remove_file(library.paths.reader_state.join(name));
+        }
+    }
+    library
+        .with_store(|store| store.delete_book(&book_id))
+        .map_err(|e| e.to_string())?;
+    tracker.rebuild()?;
+    app.state::<Arc<settings::Settings>>()
+        .remember_deleted_book(&book_id)?;
+    Ok(())
 }
 
 /// "Add reading" for time or pages read away from the reader. Like the Mac, the tracker starts again
@@ -382,6 +430,11 @@ fn main() {
             updates::commands::check_for_updates,
             updates::commands::open_update_page,
             add_reading,
+            remove_book,
+            corrections::commands::delete_sessions,
+            corrections::commands::set_interval_credited,
+            corrections::commands::split_interval,
+            corrections::commands::edit_interval,
             settings::commands::export_history,
             settings::commands::export_csv,
             settings::commands::backup_history,
@@ -394,7 +447,10 @@ fn main() {
             journal_views::save_book_rating,
             journal_views::save_book_review,
             journal_views::mark_book_finished,
-            journal_views::start_view
+            journal_views::start_view,
+            discord::commands::discord_settings,
+            discord::commands::set_discord_sharing,
+            discord::commands::save_discord_details
         ])
         .setup(|app| {
             let root = data_root(app.handle())?;
@@ -410,6 +466,12 @@ fn main() {
             library.with_store(|store| settings::seed_default_goal(store, &timezone))?;
             // A first sync pass once the library has loaded, as on the Mac.
             settings.sync_automatically(Arc::clone(&library), Arc::clone(&tracker), vec![]);
+            // Optional Discord sharing, off by default; nothing runs until it is turned on.
+            app.manage(discord::Sharing::start(
+                &root,
+                Arc::clone(&library),
+                Arc::clone(&tracker),
+            )?);
             app.manage(tracker);
             app.manage(settings);
             // An .epub double-clicked in File Explorer starts Stillleaf with its path.
@@ -502,6 +564,41 @@ fn main() {
             if let Some(tracker) = app.try_state::<Arc<Tracker>>() {
                 tracker.stop();
             }
+            // Quitting clears the Discord card.
+            if let Some(sharing) = app.try_state::<Arc<discord::Sharing>>() {
+                sharing.shutdown();
+            }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_absolute_epub_paths_are_taken_from_the_command_line() {
+        let argv: Vec<String> = [
+            r"C:\Program Files\Stillleaf\Stillleaf.exe",
+            "--minimized",
+            r"C:\Books\One.EPUB",
+            "relative.epub",
+            r"C:\Books\notes.pdf",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(
+            epub_arguments(&argv),
+            vec![PathBuf::from(r"C:\Books\One.EPUB")]
+        );
+    }
+
+    #[test]
+    fn startup_failures_get_plain_words() {
+        assert!(
+            startup_message("WebView2 error: HRESULT(0x800700AA) in use").contains("still closing")
+        );
+        assert!(startup_message("WebView2 runtime not found").contains("WebView2"));
+    }
 }

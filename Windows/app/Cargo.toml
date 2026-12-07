@@ -21,10 +21,12 @@ tauri-plugin-dialog = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-opener = "2"
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
+trash = "5"
 stillleaf-core = { path = "../crates/core" }
 stillleaf-sync = { path = "../crates/sync" }
 stillleaf-rules = { path = "../crates/rules" }
 stillleaf-platform = { path = "../crates/platform" }
+stillleaf-discord = { path = "../crates/discord" }
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true

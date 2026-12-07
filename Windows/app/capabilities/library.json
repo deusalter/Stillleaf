@@ -24,6 +24,11 @@
     "allow-check-for-updates",
     "allow-open-update-page",
     "allow-add-reading",
+    "allow-remove-book",
+    "allow-delete-sessions",
+    "allow-set-interval-credited",
+    "allow-split-interval",
+    "allow-edit-interval",
     "allow-export-history",
     "allow-export-csv",
     "allow-backup-history",
@@ -34,6 +39,9 @@
     "allow-save-book-rating",
     "allow-save-book-review",
     "allow-mark-book-finished",
-    "allow-start-view"
+    "allow-start-view",
+    "allow-discord-settings",
+    "allow-set-discord-sharing",
+    "allow-save-discord-details"
   ]
 }

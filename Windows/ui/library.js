@@ -58,6 +58,11 @@ function render({ books }) {
       meta.append(element("p", "book-title", book.title));
       const details = [book.author, book.audiobook ? "Audiobook" : duration(book.seconds)].filter(Boolean);
       meta.append(element("p", "book-meta", details.join(" · ")));
+      const remove = element("button", "book-remove", "Remove…");
+      remove.type = "button";
+      remove.setAttribute("aria-label", `Remove ${book.title}`);
+      remove.addEventListener("click", () => removeBook(book));
+      meta.append(remove);
       item.append(open, meta);
       return item;
     }),
@@ -69,6 +74,20 @@ async function refresh() {
     render(await invoke("library_snapshot"));
   } catch (error) {
     showStatus(`The Library could not be read: ${error}`);
+  }
+}
+
+async function removeBook(book) {
+  const what = book.editionId
+    ? "its reading history, saved place, bookmarks and highlights. The EPUB goes to the Recycle Bin."
+    : "its reading history.";
+  if (!window.confirm(`Remove "${book.title}"? This deletes ${what} Exports and backups you saved elsewhere are not touched.`)) return;
+  try {
+    await invoke("remove_book", { bookId: book.id });
+    showStatus(`Removed ${book.title}.`);
+    await refresh();
+  } catch (error) {
+    showStatus(`${book.title} could not be removed: ${error}`);
   }
 }
 

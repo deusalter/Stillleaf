@@ -154,12 +154,67 @@ function sessionCard(session) {
     item.append(
       el("span", "", `${time(part.start)} – ${time(part.end)}`),
       el("span", "hint", `${duration(part.seconds)} · ${part.disposition === "credited" ? "Credited" : "Excluded"} · ${MODES[part.mode] ?? part.mode}`),
+      correctionButtons(part, session),
     );
     return item;
   }));
   details.append(parts);
+  const remove = action("Delete session…", () => deleteSession(session));
+  details.append(remove);
   card.append(details);
   return card;
+}
+
+// --- Corrections (the Mac's editInterval, splitInterval and deleteSession) --------------------------------
+
+/** "21:30" on the day of `base`, in this PC's time zone (the journal's calendar zone), as milliseconds. */
+function at(base, text) {
+  const match = /^s*(d{1,2})[:.](d{2})s*$/.exec(text ?? "");
+  if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return null;
+  const date = new Date(base);
+  date.setHours(Number(match[1]), Number(match[2]), 0, 0);
+  return date.getTime();
+}
+const action = (label, onClick) => button(label, "quiet correction", onClick);
+const clock = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+
+async function correct(command, args, done) {
+  try {
+    await invoke(command, args);
+    setStatus($("history-status"), done);
+    await request("current");
+    window.dispatchEvent(new Event("stillleaf-journal-changed"));
+  } catch (error) {
+    setStatus($("history-status"), String(error), true);
+  }
+}
+
+function correctionButtons(part, session) {
+  const row = el("span", "correction-row");
+  const credited = part.disposition === "credited";
+  row.append(
+    action(credited ? "Don't count" : "Count", () =>
+      correct("set_interval_credited", { intervalId: part.intervalId, credited: !credited },
+        credited ? "That reading no longer counts toward totals." : "That reading counts again.")),
+    action("Change times…", () => {
+      const start = at(part.intervalStart, window.prompt("Started at (HH:MM)", clock(part.intervalStart)));
+      const end = start == null ? null : at(part.intervalEnd, window.prompt("Finished at (HH:MM)", clock(part.intervalEnd)));
+      if (start == null || end == null) return;
+      correct("edit_interval", { intervalId: part.intervalId, start, end, bookId: session.bookId, credited },
+        "Times changed. The new times count as time you entered.");
+    }),
+    action("Split…", () => {
+      const split = at(part.intervalStart, window.prompt("Split at (HH:MM)", clock((part.intervalStart + part.intervalEnd) / 2)));
+      if (split == null) return;
+      correct("split_interval", { intervalId: part.intervalId, at: split }, "Split into two sessions.");
+    }),
+  );
+  return row;
+}
+
+async function deleteSession(session) {
+  if (!window.confirm("Delete this session? Its time and pages are removed for good, and synced devices delete it too.")) return;
+  await correct("delete_sessions", { sessionIds: session.sessionIds }, "Session deleted.");
 }
 
 /** A compact session line for the Month scale's selected day. */

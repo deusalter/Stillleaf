@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-split-interval"
+description = "Enables the split_interval command without any pre-configured scope."
+commands.allow = ["split_interval"]
+
+[[permission]]
+identifier = "deny-split-interval"
+description = "Denies the split_interval command without any pre-configured scope."
+commands.deny = ["split_interval"]

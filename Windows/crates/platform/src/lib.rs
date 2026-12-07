@@ -341,7 +341,11 @@ mod win {
         if status.is_err() {
             return (0, 0, 0);
         }
-        (info.dwMajorVersion as i64, info.dwMinorVersion as i64, info.dwBuildNumber as i64)
+        (
+            info.dwMajorVersion as i64,
+            info.dwMinorVersion as i64,
+            info.dwBuildNumber as i64,
+        )
     }
 
     pub fn message_box(title: &str, message: &str) {

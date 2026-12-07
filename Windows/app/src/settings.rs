@@ -144,6 +144,29 @@ impl Settings {
         })
     }
 
+    /// Notes a deleted book for sync, so other devices delete it too instead of bringing it back
+    /// (the Mac's `rememberForSync { recordDeletedBook }`). Nothing to note while not syncing.
+    pub fn remember_deleted_book(&self, book_id: &str) -> Result<(), String> {
+        let Some(folder) = self.sync_folder() else {
+            return Ok(());
+        };
+        let device = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows PC".into());
+        FolderSync::new(&folder, &self.sync_memory, device, PLATFORM_WINDOWS)
+            .record_deleted_book(book_id, SwiftDate::now())
+            .map_err(|e| e.to_string())
+    }
+
+    /// The same for a deleted reading session (`recordDeletedSession`).
+    pub fn remember_deleted_session(&self, session_id: &str) -> Result<(), String> {
+        let Some(folder) = self.sync_folder() else {
+            return Ok(());
+        };
+        let device = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows PC".into());
+        FolderSync::new(&folder, &self.sync_memory, device, PLATFORM_WINDOWS)
+            .record_deleted_session(session_id, SwiftDate::now())
+            .map_err(|e| e.to_string())
+    }
+
     /// Runs one sync pass on this thread. Skipped while reading is being recorded, as on the Mac.
     pub fn sync_now(&self, library: &Library, tracker: &Tracker, busy: Vec<String>) -> SyncStatus {
         let status = self.pass(library, tracker, busy);

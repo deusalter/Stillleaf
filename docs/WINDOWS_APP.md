@@ -15,12 +15,13 @@ Working on Windows 11 today:
 - **Reading time**: credited only while a ready reader is the foreground window, and paused for a locked session, sleep or a dark display. Forward page turns record page evidence as on the Mac.
 - **Add reading**: time and/or pages read away from the reader, checked with the Mac's rules and wording.
 - **Today**: the daily goal in its unit, the last seven days, the goal streak and the yearly books goal.
-- **History, Timeline, Reviews**: day/week/month/year history, finished books by year, quarter-star ratings, private reviews and Mark as finished.
+- **History, Timeline, Reviews**: day/week/month/year history, finished books by year, quarter-star ratings, private reviews and Mark as finished. Recorded sessions can be excluded, re-timed, split or deleted, as corrections the journal keeps traceable.
+- **Discord**: optional Rich Presence through Discord's named pipe, off by default, showing the book in the reader in front as the Mac's built-in reader does.
 - **Settings**: reading goals, tracking on or off, open at sign-in (off by default, starts minimized), sync through a chosen folder, JSON and CSV export, backup and restore (a Mac backup restores here too), and Check for updates against `/updates/windows.json`.
 - **Installer**: a 4.3 MB per-user NSIS installer (`.github/workflows/windows-release.yml` builds it from a `windows-v*` tag).
 - **Mac compatibility**: checked against files the Mac's own store wrote (`Tests/Fixtures/interop`).
 
-Still to come: corrections (editing or splitting a recorded session), merging books, code signing, a mixed Mac + Windows sync run on CI, and a Windows hardware pass (display scaling, screen reader).
+Still to come: merging books, moving a session to another book, code signing, a mixed Mac + Windows sync run on CI, and a Windows hardware pass (display scaling, screen reader).
 
 ## Build and run
 
