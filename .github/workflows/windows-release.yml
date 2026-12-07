@@ -1,0 +1,119 @@
+name: Windows release
+# Tags windows-v1.2.3 build the Windows installer, then open a DRAFT GitHub release for a person to
+# check and publish. The installer is unsigned until a code-signing certificate is configured, and the
+# job says so. Pull requests that touch the packaging get the same build without a release.
+on:
+  push:
+    tags: ['windows-v*.*.*']
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/windows-release.yml
+      - Windows/app/tauri.conf.json
+      - Windows/app/build.rs
+permissions:
+  contents: read
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the build number is the commit count
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Reader/desktop/reader/package-lock.json
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          version=$(node -p "require('./Windows/app/tauri.conf.json').version")
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "windows-v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match tauri.conf.json version $version."; exit 1
+          fi
+          build=$(git rev-list --count HEAD)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "STILLLEAF_BUILD=$build" >> "$GITHUB_ENV"
+          echo "Stillleaf for Windows $version, build $build"
+      - name: Reader bundle
+        run: |
+          npm --prefix Reader/desktop/reader ci
+          npm --prefix Reader/desktop/reader run build
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            Windows/target
+          key: windows-release-${{ hashFiles('Windows/Cargo.lock') }}
+      - name: Tests
+        working-directory: Windows
+        run: cargo test --workspace
+      - name: Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Installer
+        working-directory: Windows/app
+        env:
+          # A repository variable such as https://stillleaf.app/updates/windows.json. Unset, the build
+          # cannot check for updates, which is right until the website publishes the feed.
+          STILLLEAF_UPDATE_FEED_URL: ${{ vars.STILLLEAF_WINDOWS_UPDATE_FEED_URL }}
+        run: cargo tauri build
+      - name: Manifest
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          DOWNLOAD_BASE: ${{ vars.STILLLEAF_DOWNLOAD_BASE_URL }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release"; mkdir -p "$out"
+          installer=$(ls Windows/target/release/bundle/nsis/*-setup.exe)
+          name="Stillleaf-$VERSION-x64-setup.exe"
+          cp "$installer" "$out/$name"
+          sha=$(sha256sum "$out/$name" | cut -d' ' -f1)
+          size=$(stat -c %s "$out/$name")
+          echo "$sha  $name" > "$out/Stillleaf-$VERSION-windows.SHA256SUMS"
+          # The fields website/src/releases.js needs for the windows entry. verified stays false until
+          # a person has installed this exact file on a clean Windows 11 account.
+          node -e '
+            const [version, build, sha256, size, name, base] = process.argv.slice(1);
+            const manifest = { artifact: name, commit: process.env.GITHUB_SHA, verified: false, signed: false,
+              latest: { version, build: Number(build), minimumSystemVersion: "10.0.22000",
+                publishedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+                url: base ? `${base}/${name}` : null, sha256, size: Number(size) } };
+            require("fs").writeFileSync(process.argv[7], JSON.stringify(manifest, null, 2) + "\n");
+          ' "$VERSION" "$STILLLEAF_BUILD" "$sha" "$size" "$name" "$DOWNLOAD_BASE" "$out/release-manifest.json"
+          cat "$out/release-manifest.json"
+          echo "::warning::This installer is not code-signed. Windows SmartScreen will warn before it runs."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stillleaf-windows-${{ steps.version.outputs.version }}
+          path: ${{ runner.temp }}/release
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: stillleaf-windows-${{ needs.build.outputs.version }}
+          path: release
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --draft \
+            --title "Stillleaf for Windows $VERSION" \
+            --notes "Unsigned preview build. Check release-manifest.json, install on a clean Windows 11 account, then publish."
