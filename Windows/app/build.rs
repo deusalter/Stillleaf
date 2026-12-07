@@ -49,6 +49,7 @@ fn main() {
             "about_build",
             "check_for_updates",
             "open_update_page",
+            "add_reading",
         ]),
     ))
     .expect("failed to run tauri-build");

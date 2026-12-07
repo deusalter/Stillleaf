@@ -3,6 +3,7 @@
 
 mod journal_views;
 mod library;
+mod manual;
 mod reader_launch;
 mod reader_protocol;
 mod settings;
@@ -152,6 +153,23 @@ fn today_summary(
         today,
         tracker: status,
     })
+}
+
+/// "Add reading" for time or pages read away from the reader. Like the Mac, the tracker starts again
+/// from the journal afterwards; it refuses while a session is being recorded rather than cut it short.
+#[tauri::command]
+fn add_reading(
+    library: State<'_, Arc<Library>>,
+    tracker: State<'_, Arc<Tracker>>,
+    entry: manual::NewReading,
+) -> Result<String, String> {
+    if tracker.recording() {
+        return Err("Close the book you're reading first, so the two don't overlap.".into());
+    }
+    let zone = tracker.status().timezone_id;
+    let title = library.with_store(|store| manual::add(store, &entry, &zone))?;
+    tracker.rebuild()?;
+    Ok(title)
 }
 
 #[tauri::command]
@@ -363,6 +381,7 @@ fn main() {
             updates::commands::about_build,
             updates::commands::check_for_updates,
             updates::commands::open_update_page,
+            add_reading,
             settings::commands::export_history,
             settings::commands::export_csv,
             settings::commands::backup_history,

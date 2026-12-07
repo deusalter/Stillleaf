@@ -44,7 +44,11 @@ pub struct AboutBuild {
 }
 
 pub fn about() -> AboutBuild {
-    AboutBuild { version: VERSION, build: BUILD, can_check: FEED_URL.is_some() }
+    AboutBuild {
+        version: VERSION,
+        build: BUILD,
+        can_check: FEED_URL.is_some(),
+    }
 }
 
 fn fetch(url: &str) -> Result<Vec<u8>, String> {
@@ -55,10 +59,15 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
         .http_status_as_error(false)
         .build()
         .into();
-    let response = agent.get(url).call().map_err(|_| "Stillleaf could not reach its website.".to_owned())?;
+    let response = agent
+        .get(url)
+        .call()
+        .map_err(|_| "Stillleaf could not reach its website.".to_owned())?;
     match response.status().as_u16() {
         200 => {}
-        301 | 302 | 303 | 307 | 308 => return Err("The update feed moved; Stillleaf does not follow redirects.".into()),
+        301 | 302 | 303 | 307 | 308 => {
+            return Err("The update feed moved; Stillleaf does not follow redirects.".into())
+        }
         404 => return Err("No release is published yet.".into()),
         code => return Err(format!("The website answered {code}.")),
     }
@@ -81,11 +90,21 @@ fn build_number() -> i64 {
 
 impl Updates {
     pub fn check(&self) -> UpdateStatus {
-        let status = |state, message: String, version: Option<String>| UpdateStatus { state, message, version };
-        let Some(url) = FEED_URL else {
-            return status("notConfigured", "This build does not check for updates.".into(), None);
+        let status = |state, message: String, version: Option<String>| UpdateStatus {
+            state,
+            message,
+            version,
         };
-        let feed = match fetch(url).and_then(|data| UpdateFeed::parse(&data, BUNDLE_IDENTIFIER).map_err(|e| e.to_string())) {
+        let Some(url) = FEED_URL else {
+            return status(
+                "notConfigured",
+                "This build does not check for updates.".into(),
+                None,
+            );
+        };
+        let feed = match fetch(url)
+            .and_then(|data| UpdateFeed::parse(&data, BUNDLE_IDENTIFIER).map_err(|e| e.to_string()))
+        {
             Ok(feed) => feed,
             Err(message) => return status("failed", message, None),
         };
@@ -94,15 +113,26 @@ impl Updates {
         match feed.availability(build_number(), system) {
             UpdateAvailability::UpToDate => {
                 *self.page.lock().unwrap() = None;
-                status("upToDate", format!("Stillleaf {VERSION} is the latest version."), None)
+                status(
+                    "upToDate",
+                    format!("Stillleaf {VERSION} is the latest version."),
+                    None,
+                )
             }
             UpdateAvailability::Available(release) => {
                 *self.page.lock().unwrap() = Some(release.page_url().to_owned());
-                status("available", format!("Stillleaf {} is available.", release.version), Some(release.version))
+                status(
+                    "available",
+                    format!("Stillleaf {} is available.", release.version),
+                    Some(release.version),
+                )
             }
             UpdateAvailability::RequiresNewerSystem(release) => status(
                 "needsNewerWindows",
-                format!("Stillleaf {} needs a newer version of Windows.", release.version),
+                format!(
+                    "Stillleaf {} needs a newer version of Windows.",
+                    release.version
+                ),
                 Some(release.version),
             ),
         }
@@ -133,6 +163,8 @@ pub mod commands {
     #[tauri::command]
     pub fn open_update_page(app: AppHandle, updates: State<'_, Updates>) -> Result<(), String> {
         let page = updates.page().ok_or("Check for updates first.")?;
-        app.opener().open_url(page, None::<&str>).map_err(|e| e.to_string())
+        app.opener()
+            .open_url(page, None::<&str>)
+            .map_err(|e| e.to_string())
     }
 }

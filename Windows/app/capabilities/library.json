@@ -23,6 +23,7 @@
     "allow-about-build",
     "allow-check-for-updates",
     "allow-open-update-page",
+    "allow-add-reading",
     "allow-export-history",
     "allow-export-csv",
     "allow-backup-history",

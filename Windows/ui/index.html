@@ -30,8 +30,10 @@
       <h1 id="today-heading">Today</h1>
       <p id="today-date" class="subtle"></p>
     </div>
+    <button type="button" id="add-reading" class="primary">Add reading</button>
   </header>
   <p id="today-failure" role="alert" class="status alert" hidden></p>
+  <p id="today-notice" role="status" class="status" hidden></p>
   <div class="today-grid">
     <article class="card goal-card">
       <div class="ring" aria-hidden="true">
@@ -207,6 +209,40 @@
   </div>
 </section>
 </main>
+
+<dialog id="reading-dialog" class="sheet" aria-labelledby="reading-title">
+  <form id="reading-form" method="dialog">
+    <h2 id="reading-title">Add reading</h2>
+    <p class="hint">For time or pages read away from Stillleaf's reader, such as a paper book. It is labelled as entered by you.</p>
+    <label class="field">Book
+      <select id="reading-book"></select>
+    </label>
+    <div id="reading-new-book" class="field-row" hidden>
+      <label class="field">Title <input id="reading-title-input" type="text" maxlength="500"></label>
+      <label class="field">Author <input id="reading-author" type="text" maxlength="500"></label>
+    </div>
+    <div class="field-row">
+      <label class="field">Day <input id="reading-date" type="date" required></label>
+      <label class="field">Finished at <input id="reading-time" type="time" required></label>
+    </div>
+    <div class="field-row">
+      <label class="field">Minutes <input id="reading-minutes" type="number" min="1" max="1440" step="1" placeholder="—"></label>
+      <label class="field">Pages <input id="reading-pages" type="number" min="1" max="10000" step="1" placeholder="—"></label>
+    </div>
+    <details class="hint">
+      <summary>Log a page range instead</summary>
+      <div class="field-row">
+        <label class="field">From page <input id="reading-from" type="number" min="0" step="1"></label>
+        <label class="field">To page <input id="reading-to" type="number" min="1" step="1"></label>
+      </div>
+    </details>
+    <p id="reading-error" role="alert" class="hint failed"></p>
+    <div class="actions">
+      <button type="button" id="reading-cancel" class="quiet">Cancel</button>
+      <button type="submit" id="reading-save" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
 
 <script type="module" src="app.js"></script>
 </body>

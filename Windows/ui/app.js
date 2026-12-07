@@ -1,6 +1,7 @@
 // The main window: view switching and the Today screen. The Library lives in library.js.
 import "./library.js";
 import { refreshSettings } from "./settings.js";
+import "./manual.js";
 import { refreshHistory } from "./history.js";
 import { refreshTimeline } from "./timeline.js";
 import { refreshReviews } from "./reviews.js";
@@ -122,6 +123,7 @@ setInterval(() => {
   if (current === "today" && document.visibilityState === "visible") refreshToday();
 }, 5000);
 window.addEventListener("focus", () => current === "today" && refreshToday());
+window.addEventListener("stillleaf-journal-changed", () => current === "today" && refreshToday());
 show("today");
 // Development builds can open on another screen (STILLLEAF_START_VIEW); release builds answer null.
 invoke("start_view")
