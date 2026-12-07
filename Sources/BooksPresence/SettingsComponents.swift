@@ -59,9 +59,31 @@ struct SettingsRow<Control: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             control().fixedSize()
         }
+        .anchorPreference(key: SettingsRowFramesKey.self, value: .bounds) { [SettingsRowFrame(title: title, content: $0, row: $0)] }
         .padding(.vertical, ReadingMetrics.Space.m)
         .frame(minHeight: 48)
+        // A row is always as tall as its content. `minHeight` alone lets it shrink to
+        // 48 pt when offered less. The page's stack is placed at its ideal height and
+        // then shares that height out in equal parts, most flexible group last, so the
+        // three Help rows on the Data page were offered too little and drew at 48 pt.
+        .fixedSize(horizontal: false, vertical: true)
+        .transformAnchorPreference(key: SettingsRowFramesKey.self, value: .bounds) { rows, row in
+            rows = rows.map { SettingsRowFrame(title: $0.title, content: $0.content, row: row) }
+        }
     }
+}
+
+/// Where a row and its text and control were placed, so the UI smoke can check that
+/// every group keeps the same row rhythm. Only the UI smoke reads them.
+struct SettingsRowFrame {
+    let title: String
+    let content: Anchor<CGRect>
+    let row: Anchor<CGRect>
+}
+
+struct SettingsRowFramesKey: PreferenceKey {
+    static let defaultValue: [SettingsRowFrame] = []
+    static func reduce(value: inout [SettingsRowFrame], nextValue: () -> [SettingsRowFrame]) { value += nextValue() }
 }
 
 /// A line of dynamic status under a row, such as the Discord connection state.

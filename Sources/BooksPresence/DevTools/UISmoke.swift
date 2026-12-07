@@ -350,6 +350,7 @@ func runUISmoke() throws {
     for category in SettingsCategory.allCases {
         views.append(("settings-\(category.rawValue)", AnyView(SettingsView(model: model, present: { _ in }, deleteAll: {}, uninstall: {}, initialCategory: category))))
     }
+    try checkSettingsRowRhythm(model: model)
     if let entry = model.finishedBooks.first {
         views.append(("finished-prompt", AnyView(FinishedBookPrompt(model: model, entry: entry))))
         views.append(("finished-timeline", AnyView(FinishedBookTimeline(model: model))))
