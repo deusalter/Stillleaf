@@ -68,21 +68,41 @@ private struct ReaderPaletteKey: EnvironmentKey {
     static let defaultValue = ReaderPanelPalette(appearance: [:])
 }
 
+private struct ReaderPanelOnGlassKey: EnvironmentKey { static let defaultValue = false }
+
 extension EnvironmentValues {
     var readerPalette: ReaderPanelPalette {
         get { self[ReaderPaletteKey.self] }
         set { self[ReaderPaletteKey.self] = newValue }
     }
+    /// True inside a `ReaderPopup` whose window is the system's Liquid Glass (macOS 26), which then is the panel's surface.
+    var readerPanelOnGlass: Bool {
+        get { self[ReaderPanelOnGlassKey.self] }
+        set { self[ReaderPanelOnGlassKey.self] = newValue }
+    }
 }
 
-/// The surface behind every reader panel: the theme's solid panel colour, a crisp rim, and a top highlight.
-/// It is opaque so the page's text never shows through the controls, in any theme.
+/// The surface behind every reader panel. On macOS 26 the popup window is Liquid Glass tinted with the theme's
+/// panel colour, and this adds nothing. Before that, with Reduce Transparency or Increase Contrast, and in
+/// previews, it is the theme's solid panel colour with a crisp rim, so the page's text never shows through.
 private struct ReaderGlass: ViewModifier {
     @Environment(\.readerPalette) private var palette
+    @Environment(\.readerPanelOnGlass) private var onGlass
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
-    func body(content: Content) -> some View {
+    @ViewBuilder func body(content: Content) -> some View {
+        if onGlass && !reduceTransparency && contrast != .increased {
+            // The glass draws its own edge and highlight; a rim here would sit inside it as a second outline.
+            content
+        } else {
+            solid(content)
+        }
+    }
+
+    private func solid(_ content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: ReaderPanelMetrics.radius, style: .continuous)
-        content
+        return content
             .background(shape.fill(palette.panel))
             .overlay {
                 shape.strokeBorder(LinearGradient(colors: [palette.dark ? .white.opacity(0.22) : .white.opacity(0.9), palette.rim],
@@ -114,20 +134,20 @@ struct ReaderPanelFrame<Content: View, Footer: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // A centred title over a hairline, as in Books. Escape and a click outside close the panel; the button stays for VoiceOver.
+            // A centred title, as in Books, with space rather than a rule under it: on glass a hairline reads as a seam.
+            // Escape and a click outside close the panel; the button stays for VoiceOver.
             ZStack {
-                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.secondary).accessibilityAddTraits(.isHeader)
+                Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(palette.ink).accessibilityAddTraits(.isHeader)
                 Button(action: close) { Color.clear.frame(width: 1, height: 1) }
                     .buttonStyle(.plain).frame(width: 1, height: 1).frame(maxWidth: .infinity, alignment: .trailing)
                     .accessibilityLabel("Close \(title.lowercased())")
                     .keyboardShortcut(.cancelAction)
             }
-            .padding(.top, 12).padding(.bottom, 10)
-            Rectangle().fill(palette.hairline).frame(height: 1).padding(.horizontal, 13)
+            .padding(.top, 15).padding(.bottom, 9)
             if scrolls {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) { content }
-                        .padding(.horizontal, 13).padding(.top, 12).padding(.bottom, 13)
+                        .padding(.horizontal, 13).padding(.top, 6).padding(.bottom, 13)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
@@ -146,6 +166,32 @@ struct ReaderPanelFrame<Content: View, Footer: View>: View {
 extension ReaderPanelFrame where Footer == EmptyView {
     init(title: String, close: @escaping () -> Void, scrolls: Bool = true, @ViewBuilder content: () -> Content) {
         self.init(title: title, close: close, scrolls: scrolls, content: content, footer: { EmptyView() })
+    }
+}
+
+/// What an empty list shows: a quiet symbol over a short line, centred in the panel, as the system's empty states are.
+struct ReaderPanelEmptyState: View {
+    let symbol: String
+    let text: String
+    var loading = false
+    @Environment(\.readerPalette) private var palette
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if loading {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: symbol).font(.system(size: 26, weight: .light)).foregroundStyle(palette.ink.opacity(0.45))
+                    .accessibilityHidden(true)
+            }
+            if !text.isEmpty {
+                Text(text).font(.system(size: 13)).foregroundStyle(palette.secondary)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 36).padding(.bottom, 28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -322,6 +368,8 @@ struct ReaderToggleRow: View {
 @MainActor final class ReaderPopup: NSObject {
     let panel: ReaderPopupPanel
     private let effect = NSVisualEffectView()
+    /// On macOS 26, the system's Liquid Glass (`NSGlassEffectView`), holding the panel's content.
+    private let glass: NSView?
     private let container = NSView()
     private var size = NSSize(width: 380, height: 600)
     private weak var owner: NSWindow?
@@ -330,6 +378,8 @@ struct ReaderToggleRow: View {
     private var resignObserver: NSObjectProtocol?
     /// Set when a click landed on the control that opens this panel, so the same click does not reopen it.
     private(set) var swallowReopen = false
+    /// Counts each time the panel opens, so work started while it was open can tell whether it is still the same opening.
+    private(set) var session = 0
     var anchorHit: ((NSEvent) -> Bool)?
     var didShow: (() -> Void)?
     var didClose: (() -> Void)?
@@ -339,6 +389,8 @@ struct ReaderToggleRow: View {
     var isShown: Bool { panel.isVisible }
     var window: NSWindow? { panel }
     var contentView: NSView? { container }
+    /// Whether the panel's surface is Liquid Glass rather than the theme's solid colour.
+    var onGlass: Bool { glass != nil }
     var animates: Bool {
         get { panel.animationBehavior != .none }
         set { panel.animationBehavior = newValue ? .utilityWindow : .none }
@@ -346,6 +398,16 @@ struct ReaderToggleRow: View {
 
     override init() {
         panel = ReaderPopupPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        var glass: NSView?
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            let view = NSGlassEffectView()
+            view.style = .regular
+            view.cornerRadius = ReaderPanelMetrics.radius
+            glass = view
+        }
+        #endif
+        self.glass = glass
         super.init()
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
@@ -359,21 +421,34 @@ struct ReaderToggleRow: View {
         container.layer?.cornerRadius = ReaderPanelMetrics.radius
         container.layer?.cornerCurve = .continuous
         container.layer?.masksToBounds = true
-        // A light behind-window blur. The SwiftUI glass tints it, so little of the material's frost remains.
-        effect.material = .popover; effect.blendingMode = .behindWindow; effect.state = .active
-        effect.autoresizingMask = [.width, .height]
-        container.addSubview(effect)
+        if let glass {
+            glass.autoresizingMask = [.width, .height]
+            container.addSubview(glass)
+        } else {
+            // Before macOS 26: a light behind-window blur under the SwiftUI panel's solid colour.
+            effect.material = .popover; effect.blendingMode = .behindWindow; effect.state = .active
+            effect.autoresizingMask = [.width, .height]
+            container.addSubview(effect)
+        }
         panel.contentView = container
     }
 
     func install<V: View>(_ root: V, size: NSSize) {
         self.size = size
-        let host = NSHostingView(rootView: root)
+        let host = NSHostingView(rootView: root.environment(\.readerPanelOnGlass, onGlass))
         host.autoresizingMask = [.width, .height]
-        container.subviews.filter { $0 !== effect }.forEach { $0.removeFromSuperview() }
-        container.addSubview(host)
         panel.setContentSize(size)
         container.frame = NSRect(origin: .zero, size: size)
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), let glass = glass as? NSGlassEffectView {
+            glass.frame = container.bounds
+            glass.contentView = host
+            host.frame = glass.bounds
+            return
+        }
+        #endif
+        container.subviews.filter { $0 !== effect }.forEach { $0.removeFromSuperview() }
+        container.addSubview(host)
         effect.frame = container.bounds; host.frame = container.bounds
     }
 
@@ -392,12 +467,24 @@ struct ReaderToggleRow: View {
     /// What VoiceOver calls the panel.
     func setTitle(_ title: String) { panel.setAccessibilityLabel(title); panel.title = title }
 
-    func setDark(_ dark: Bool) { panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua) }
+    /// Follows the page's theme: its lightness for the system controls, and its panel colour tinting the glass.
+    func apply(_ palette: ReaderPanelPalette) {
+        let appearance = NSAppearance(named: palette.dark ? .darkAqua : .aqua)
+        if panel.appearance?.name != appearance?.name { panel.appearance = appearance }
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), let glass = glass as? NSGlassEffectView {
+            // Enough of the theme that the panel belongs to the page, little enough that it still reads as glass.
+            let tint = palette.nsPanel.withAlphaComponent(palette.dark ? 0.55 : 0.5)
+            if glass.tintColor != tint { glass.tintColor = tint }
+        }
+        #endif
+    }
 
     /// Opens under `anchor` (a toolbar button, in screen coordinates) when given, otherwise at the window's top right.
     func show(over owner: NSWindow, below anchor: NSRect? = nil) {
         guard !isShown else { return }
         self.owner = owner
+        session += 1
         let area = owner.contentLayoutRect
         let contentTop = owner.convertToScreen(NSRect(x: area.minX, y: area.maxY, width: 0, height: 0)).origin.y
         var top = contentTop - 8
@@ -441,7 +528,9 @@ struct ReaderToggleRow: View {
             // The colour panel and menus belong to this panel's controls.
             let name = String(describing: type(of: hit))
             if hit === NSColorPanel.shared || name.contains("Menu") || name.contains("Popup") { return event }
-            if hit === owner, anchorHit?(event) == true {
+            // The button that opened the panel may sit in the reader window or, in full screen, in the
+            // toolbar's own window; `anchorHit` checks the window, so both count as the same button.
+            if anchorHit?(event) == true {
                 swallowReopen = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.swallowReopen = false }
             }

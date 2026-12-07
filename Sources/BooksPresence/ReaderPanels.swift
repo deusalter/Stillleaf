@@ -10,6 +10,8 @@ import SwiftUI
         var title: String { switch self { case .contents: return "Contents"; case .bookmarks: return "Bookmarks"; case .notes: return "Notes" } }
         /// The name the renderer's `panel` command uses.
         var wireName: String { switch self { case .contents: return "outline"; case .bookmarks: return "bookmarks"; case .notes: return "notes" } }
+        /// The symbol over the list's empty state.
+        var emptySymbol: String { switch self { case .contents: return "list.bullet"; case .bookmarks: return "bookmark"; case .notes: return "highlighter" } }
     }
 
     /// What one list shows. `revision` changes only when the rows are replaced.
@@ -99,9 +101,7 @@ struct ReaderLibraryPanelView: View {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack(alignment: .topLeading) {
                     if page.rows.isEmpty {
-                        Text(page.loading ? "Loading…" : page.empty)
-                            .font(.system(size: 13)).foregroundStyle(palette.secondary)
-                            .padding(.horizontal, 22).padding(.top, 14)
+                        ReaderPanelEmptyState(symbol: panels.tab.emptySymbol, text: page.loading ? "" : page.empty, loading: page.loading)
                     } else {
                         ReaderRowList(rows: page.rows, revision: page.revision, palette: palette, accessibilityTitle: panels.tab.title, width: ReaderPanelMetrics.width,
                                       open: { panels.open?($0) },
@@ -141,18 +141,21 @@ struct ReaderSearchPanelView: View {
     var body: some View {
         let palette = chrome.panelPalette
         ReaderPanelFrame(title: "Search", close: close, scrolls: false) {
-            VStack(alignment: .leading, spacing: 8) {
-                ReaderSearchField(text: $panels.query, placeholder: "Words or phrase", onSubmit: { panels.openFirstResult() },
-                                  onMoveDown: { panels.focusResults() }, onCancel: close)
-                    .frame(height: 28).padding(.horizontal, 13).padding(.top, 10)
-                Text(panels.results.status).font(.system(size: 11)).foregroundStyle(palette.secondary)
-                    .padding(.horizontal, 20).accessibilityLabel("Search status: \(panels.results.status)")
+            VStack(alignment: .leading, spacing: 0) {
+                ReaderSearchCapsule(text: $panels.query, placeholder: "Search this book", onSubmit: { panels.openFirstResult() },
+                                    onMoveDown: { panels.focusResults() }, onCancel: close)
+                    .padding(.horizontal, 14).padding(.top, 2)
                 if !panels.results.rows.isEmpty {
+                    // A count over the results; before there are any, the same line is the empty state.
+                    Text(panels.results.status).font(.system(size: 11, weight: .medium)).foregroundStyle(palette.secondary)
+                        .padding(.horizontal, 21).padding(.top, 12).padding(.bottom, 4)
+                        .accessibilityLabel("Search status: \(panels.results.status)")
                     ReaderRowList(rows: panels.results.rows, revision: panels.results.revision, palette: palette, accessibilityTitle: "Search results", width: ReaderPanelMetrics.width,
                                   focusOnLoad: false, focusToken: panels.focusToken, open: { panels.open?($0) })
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    Spacer(minLength: 0)
+                    ReaderPanelEmptyState(symbol: "text.magnifyingglass", text: panels.results.status)
+                        .accessibilityLabel("Search status: \(panels.results.status)")
                 }
                 if let error = panels.error {
                     Text(error).font(.system(size: 11)).foregroundStyle(.red).padding(.horizontal, 20).padding(.bottom, 10)
