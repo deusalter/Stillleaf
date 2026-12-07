@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use serde::Serialize;
 use stillleaf_core::{BookFormat, BookRecord, IntervalDisposition, ReadingStore, SwiftDate};
 use stillleaf_epub::{CoverCache, EpubPublication, EpubPublicationImporter, ImportOutcome};
+use stillleaf_sync::{ReaderPageMapStore, ReaderStateStore};
 use tauri::http::{header, Request, Response, StatusCode};
 
 pub const COVER_SCHEME: &str = "library";
@@ -19,7 +20,6 @@ pub struct Paths {
     pub history: PathBuf,
     pub publications: PathBuf,
     pub covers: PathBuf,
-    #[allow(dead_code)] // Saved reader state arrives with stillleaf-sync.
     pub reader_state: PathBuf,
 }
 
@@ -37,6 +37,10 @@ impl Paths {
 pub struct Library {
     pub paths: Paths,
     store: Mutex<ReadingStore>,
+    /// Each edition's place, bookmarks, highlights and appearance (`ReaderState/<edition>.json`).
+    pub reader_states: ReaderStateStore,
+    /// Saved screen counts per layout (`ReaderState/PageMaps`), never progress or evidence.
+    pub page_maps: ReaderPageMapStore,
 }
 
 #[derive(Serialize)]
@@ -82,9 +86,14 @@ impl Library {
     pub fn open(root: &Path) -> Result<Self, String> {
         let paths = Paths::new(root);
         let store = ReadingStore::open(&paths.history).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&paths.reader_state).map_err(|e| e.to_string())?;
+        let reader_states = ReaderStateStore::new(&paths.reader_state);
+        let page_maps = ReaderPageMapStore::beside(&paths.reader_state);
         Ok(Library {
             paths,
             store: Mutex::new(store),
+            reader_states,
+            page_maps,
         })
     }
 

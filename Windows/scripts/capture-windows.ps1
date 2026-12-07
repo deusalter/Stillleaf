@@ -1,4 +1,4 @@
-<#
+﻿<#
   Launches Stillleaf, waits, and saves a PNG of each of ITS OWN top-level windows. Never captures the
   desktop: if the app has no visible window, it fails instead.
 
@@ -70,7 +70,7 @@ try {
   if (-not $process.HasExited) {
     Stop-Process -Id $process.Id -Force
     Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
-      Where-Object { $_.CommandLine -like "*com.stillleaf.windows*" } |
+      Where-Object { $_.CommandLine -like "*--webview-exe-name=stillleaf.exe*" } |
       ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   }
 }

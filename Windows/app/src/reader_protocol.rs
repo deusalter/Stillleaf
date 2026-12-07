@@ -35,6 +35,8 @@ pub struct ReaderSession {
     pub files: Vec<FileAsset>,
     /// The renderer input, handed over once the page reports it is available.
     pub payload: Mutex<Option<String>>,
+    /// The open edition, for saving its reader state and page maps. None for the empty sample reader.
+    pub publication: Option<stillleaf_epub::EpubPublication>,
 }
 
 #[derive(Default)]

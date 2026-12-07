@@ -80,6 +80,7 @@ fn open_sample_reader(app: AppHandle) -> Result<(), String> {
         token: new_session_id(),
         files: vec![],
         payload: Mutex::new(None),
+        publication: None,
     };
     open_reader(&app, new_session_id(), session, "Stillleaf").map(|_| ())
 }
@@ -90,14 +91,25 @@ fn open_edition(app: &AppHandle, edition_id: &str) -> Result<(), String> {
         .try_state::<Library>()
         .ok_or("The library is not open yet.")?;
     let (publication, directory) = library.publication(edition_id)?;
+    // A damaged saved state is not a reason to refuse the book: it opens at the start instead.
+    let state = library
+        .reader_states
+        .load(&publication)
+        .ok()
+        .flatten()
+        .and_then(|data| serde_json::from_slice(&data).ok());
+    let maps = library.page_maps.load(&publication);
+    let page_maps = (!maps.is_empty()).then(|| serde_json::to_value(&maps).unwrap_or_default());
     let id = new_session_id();
-    let prepared = reader_launch::prepare(&publication, &directory, &id, None, None)?;
+    let prepared = reader_launch::prepare(&publication, &directory, &id, state, page_maps)?;
+    let title = publication.title.clone();
     let session = ReaderSession {
         token: new_session_id(),
         files: prepared.files,
         payload: Mutex::new(Some(prepared.payload)),
+        publication: Some(publication),
     };
-    open_reader(app, id, session, &publication.title).map(|_| ())
+    open_reader(app, id, session, &title).map(|_| ())
 }
 
 #[tauri::command]
@@ -143,10 +155,12 @@ fn data_root(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|e| e.to_string())
 }
 
+/// Async so that saving reader state runs off the window thread.
 #[tauri::command]
-fn reader_event(
+async fn reader_event(
     window: WebviewWindow,
     sessions: State<'_, ReaderSessions>,
+    library: State<'_, Library>,
     token: String,
     event: serde_json::Value,
 ) -> Result<(), String> {
@@ -170,8 +184,39 @@ fn reader_event(
                     .map_err(|e| e.to_string())?;
             }
         }
+        // Development smoke: turn pages once the book is ready, to check that the place is saved.
+        #[cfg(debug_assertions)]
+        "ready" => {
+            if let Some(turns) = std::env::var("STILLLEAF_SMOKE_TURNS")
+                .ok()
+                .and_then(|t| t.parse::<u32>().ok())
+            {
+                let script = format!(
+                    "(async () => {{ for (let i = 0; i < {turns}; i++) {{ await window.StillleafReader.next(); await new Promise(r => setTimeout(r, 400)); }} }})()"
+                );
+                window.eval(script).map_err(|e| e.to_string())?;
+            }
+        }
         // The in-page Library button, after the renderer has finished its own close work.
         "close-request" => window.close().map_err(|e| e.to_string())?,
+        // Position persistence is independent of reading credit: restore and reflow cannot make time or pages.
+        "state" => {
+            if let (Some(publication), Some(state)) = (&session.publication, event.get("state")) {
+                let data = serde_json::to_vec(state).map_err(|e| e.to_string())?;
+                library
+                    .reader_states
+                    .save(&data, publication)
+                    .map_err(|e| format!("Reading changes could not be saved: {e}"))?;
+            }
+        }
+        // Layout-only screen counts so a reopened book shows them at once.
+        "pageMap" => {
+            if let (Some(publication), Some(map)) = (&session.publication, event.get("pageMap")) {
+                if let Ok(data) = serde_json::to_vec(map) {
+                    library.page_maps.record(&data, publication);
+                }
+            }
+        }
         _ => {}
     }
     Ok(())

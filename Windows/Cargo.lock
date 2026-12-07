@@ -3300,6 +3300,7 @@ dependencies = [
  "serde_json",
  "stillleaf-core",
  "stillleaf-epub",
+ "stillleaf-sync",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -3356,6 +3357,7 @@ dependencies = [
  "stillleaf-core",
  "tempfile",
  "thiserror 2.0.21",
+ "unicode-normalization",
 ]
 
 [[package]]
