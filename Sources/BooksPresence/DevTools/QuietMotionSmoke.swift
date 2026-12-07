@@ -268,6 +268,13 @@ private func spin(_ seconds: TimeInterval) { RunLoop.current.run(until: Date().a
     guard hub.hovered(in: window, at: centre, now: start) else { throw fail("A hover did not ripple") }
     guard !hub.hovered(in: window, at: centre, now: start + GardenRippleHub.hoverSpacing / 2) else { throw fail("Hover ripples are not spaced out") }
     guard hub.hovered(in: window, at: centre, now: start + GardenRippleHub.hoverSpacing * 2) else { throw fail("A later hover did not ripple") }
+    // Content scrolling under a still pointer enters controls; those hovers stay quiet until the scroll settles.
+    let scrolledAt = start + 10
+    hub.scrolled(now: scrolledAt)
+    guard !hub.hovered(in: window, at: centre, now: scrolledAt + GardenRippleHub.scrollQuiet / 2) else { throw fail("A hover rippled mid-scroll") }
+    guard hub.hovered(in: window, at: centre, now: scrolledAt + GardenRippleHub.scrollQuiet * 2) else { throw fail("A hover after scrolling settled did not ripple") }
+    // That scroll is far in the future of the real clock; forget it so later real hovers still ripple.
+    hub.scrolled(now: -.infinity)
     guard host.activeRipples >= 1, bystander.activeRipples == 0 else {
         throw fail("Hover ripples are not kept to their window (\(host.activeRipples) here, \(bystander.activeRipples) elsewhere)")
     }

@@ -24,7 +24,8 @@ struct DashboardView: View {
         self.initialCalendarScale = initialCalendarScale
         self.initialSettingsCategory = initialSettingsCategory
     }
-    @State private var sheet: DashboardSheet?
+    /// Held, not observed: presenting a sheet redraws only `DashboardSheetHost`, never the screen and garden behind it.
+    @State private var sheets = DashboardSheetRouter()
     @StateObject private var settingsDrafts = SettingsDraftStore()
     @StateObject private var libraryBrowsing = LibraryBrowseState()
     @ObservedObject private var theme = ThemeStore.shared
@@ -43,7 +44,7 @@ struct DashboardView: View {
         // sidebar floats on it as a glass panel, as in the approved mockup.
         HStack(spacing: 0) {
             if sidebarVisible {
-                DashboardSidebar(selection: $selection, model: model, troubleshoot: { sheet = .trackingHelp })
+                DashboardSidebar(selection: $selection, model: model, troubleshoot: { sheets.sheet = .trackingHelp })
                     .id(theme.revision)
                     .padding(.top, 34)
                     .frame(width: Self.sidebarWidth)
@@ -114,10 +115,7 @@ struct DashboardView: View {
         .frame(minWidth: 920, minHeight: 660)
         .toggleStyle(.switch)
         .tint(ReadingPalette.accent)
-        .sheet(item: $sheet) { item in
-            dashboardSheet(item).buttonStyle(ReadingButtonStyle()).readingMotionAccessibility()
-                .environment(\.gardenBackdrop, false)
-        }
+        .background(DashboardSheetHost(router: sheets, model: model))
         .alert("Delete all reading data?", isPresented: $deleteAllConfirmation) {
             Button("Delete all data", role: .destructive) { model.deleteAllData() }
             Button("Cancel", role: .cancel) { }
@@ -165,15 +163,37 @@ struct DashboardView: View {
     @ViewBuilder
     private func screen(_ item: DashboardSection) -> some View {
         switch item {
-        case .today: TodayView(model: model, present: { sheet = $0 })
+        case .today: TodayView(model: model, present: { sheets.sheet = $0 })
         case .history: HistoryView(model: model, initialScale: initialCalendarScale).equatable()
-        case .library: LibraryView(model: model, present: { sheet = $0 }, browsing: libraryBrowsing)
+        case .library: LibraryView(model: model, present: { sheets.sheet = $0 }, browsing: libraryBrowsing)
         case .review: PersonalReviewsView(model: model)
-        case .timeline: ReadingTimelineView(model: model, present: { sheet = $0 }).equatable()
+        case .timeline: ReadingTimelineView(model: model, present: { sheets.sheet = $0 }).equatable()
         case .health: HealthView(model: model)
-        case .settings: SettingsView(model: model, present: { sheet = $0 }, deleteAll: { deleteAllConfirmation = true }, uninstall: { uninstallConfirmation = true }, initialCategory: model.settingsCategoryRequest ?? initialSettingsCategory, drafts: settingsDrafts)
+        case .settings: SettingsView(model: model, present: { sheets.sheet = $0 }, deleteAll: { deleteAllConfirmation = true }, uninstall: { uninstallConfirmation = true }, initialCategory: model.settingsCategoryRequest ?? initialSettingsCategory, drafts: settingsDrafts)
             .id(model.settingsCategoryRequest)
         }
+    }
+}
+
+/// The dashboard's one presented sheet. Screens ask for it through `present`; only the host
+/// observes the request, so opening Book details does not rebuild the screen behind it.
+@MainActor
+final class DashboardSheetRouter: ObservableObject {
+    @Published var sheet: DashboardSheet?
+}
+
+@MainActor
+private struct DashboardSheetHost: View {
+    @ObservedObject var router: DashboardSheetRouter
+    let model: AppModel
+
+    var body: some View {
+        Color.clear
+            .accessibilityHidden(true)
+            .sheet(item: $router.sheet) { item in
+                dashboardSheet(item).buttonStyle(ReadingButtonStyle()).readingMotionAccessibility()
+                    .environment(\.gardenBackdrop, false)
+            }
     }
 
     @ViewBuilder

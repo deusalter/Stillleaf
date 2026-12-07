@@ -214,8 +214,15 @@ func renderUIPreviews(to destination: URL) throws {
         previews.append(("rating-empty", AnyView(RatingPreview(value: nil))))
         for format in BookFormat.allCases {
             let book = BookRecord(id: "preview-format", title: "The Waves", author: "Virginia Woolf", format: format)
-            previews.append(("book-format-\(format.rawValue)", AnyView(AudiobookSection(model: model, book: book, player: model.audiobookPlayer)
-                .padding(24).background(ReadingPalette.canvas).foregroundStyle(ReadingPalette.ink)
+            // The format chip, plus the listening section that only audiobooks show.
+            previews.append(("book-format-\(format.rawValue)", AnyView(VStack(alignment: .leading, spacing: 16) {
+                BookFormatMenu(model: model, book: book)
+                AudiobookSection(model: model, book: book, player: model.audiobookPlayer)
+            }
+                .padding(24)
+                // Fill the capture, so no unpainted band shows above or below the content.
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(ReadingPalette.canvas).foregroundStyle(ReadingPalette.ink)
                 .tint(ReadingPalette.accent).buttonStyle(ReadingButtonStyle()))))
         }
         previews.append(("audio-log", AnyView(AudiobookLogView(model: model))))
@@ -235,7 +242,7 @@ func renderUIPreviews(to destination: URL) throws {
                 "reading-dates": NSSize(width: 540, height: 500),
                 "reading-dates-expanded": NSSize(width: 540, height: 760),
 "manual-start": NSSize(width: 470, height: 350),
-                "book-format-text": NSSize(width: 680, height: 120), "book-format-audiobook": NSSize(width: 680, height: 310),
+                "book-format-text": NSSize(width: 680, height: 90), "book-format-audiobook": NSSize(width: 680, height: 360),
                 "audio-log": NSSize(width: 602, height: 690), "audio-playback": NSSize(width: 550, height: 190),
                 "session-editor": NSSize(width: 560, height: 600),
                 "book-detail": NSSize(width: 760, height: 720), "troubleshooting": NSSize(width: 740, height: 650),

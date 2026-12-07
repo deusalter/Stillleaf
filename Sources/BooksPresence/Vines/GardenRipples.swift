@@ -11,7 +11,13 @@ final class GardenRippleHub {
 
     private let hosts = NSHashTable<RippleHostView>.weakObjects()
     private let sources = NSHashTable<RippleSourceView>.weakObjects()
+    /// Seconds after the last scroll event (momentum included) during which hovers start no ripple.
+    /// Content sliding under a still pointer "enters" every control it passes; those are not hovers
+    /// the reader made, and answering each one relights the whole garden while the page scrolls.
+    static let scrollQuiet: CFTimeInterval = 0.3
+
     private var lastHover: [ObjectIdentifier: CFTimeInterval] = [:]
+    private var lastScroll: CFTimeInterval = -.infinity
     private var monitor: Any?
 
     func register(_ host: RippleHostView) { hosts.add(host) }
@@ -19,19 +25,24 @@ final class GardenRippleHub {
 
     func register(_ source: RippleSourceView) {
         sources.add(source)
-        // One click monitor for the process: it only looks at mouse-downs, so it costs nothing at rest.
+        // One monitor for the process: it only looks at mouse-downs and scrolls, so it costs nothing at rest.
         guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
-            if let window = event.window { self?.clicked(in: window, at: event.locationInWindow) }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .scrollWheel]) { [weak self] event in
+            if event.type == .scrollWheel { self?.scrolled() }
+            else if let window = event.window { self?.clicked(in: window, at: event.locationInWindow) }
             return event
         }
     }
 
     func unregister(_ source: RippleSourceView) { sources.remove(source) }
 
+    /// Notes a scroll, which quiets hover ripples for `scrollQuiet` seconds.
+    func scrolled(now: CFTimeInterval = CACurrentMediaTime()) { lastScroll = now }
+
     /// Returns whether a ripple was sent.
     @discardableResult
     func hovered(in window: NSWindow, at point: NSPoint, now: CFTimeInterval = CACurrentMediaTime()) -> Bool {
+        guard now - lastScroll >= Self.scrollQuiet else { return false }
         let id = ObjectIdentifier(window)
         guard now - (lastHover[id] ?? -.infinity) >= Self.hoverSpacing else { return false }
         lastHover[id] = now
