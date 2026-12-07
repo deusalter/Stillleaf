@@ -327,6 +327,40 @@ impl Tracker {
         }
     }
 
+    /// Track reading on or off. Off ends the running session at once.
+    pub fn set_enabled(&self, enabled: bool) {
+        self.state.lock().unwrap().enabled = enabled;
+        self.wake();
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.state.lock().unwrap().enabled
+    }
+
+    /// Whether a session is being recorded now. Sync and restore wait for it, as on the Mac.
+    pub fn recording(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap()
+            .engine
+            .snapshot()
+            .session_id
+            .is_some()
+    }
+
+    /// Starts again from the journal after it was replaced (restore): watermark, progress, recovery.
+    pub fn rebuild(&self) -> Result<(), String> {
+        let mut state = self.state.lock().unwrap();
+        let timezone = state.engine.timezone_id().to_owned();
+        let engine = self
+            .library
+            .with_store(|store| TrackingEngine::new(store, &timezone, CHECKPOINT_SECONDS))
+            .map_err(|e| e.to_string())?;
+        state.engine = engine;
+        state.failure = None;
+        Ok(())
+    }
+
     /// Ends any running session, e.g. before the app quits.
     pub fn stop(&self) {
         let mut state = self.state.lock().unwrap();

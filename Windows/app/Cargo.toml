@@ -27,3 +27,6 @@ serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 stillleaf-epub = { path = "../crates/epub" }
+
+[dev-dependencies]
+tempfile.workspace = true

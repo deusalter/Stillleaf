@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-view"
+description = "Enables the start_view command without any pre-configured scope."
+commands.allow = ["start_view"]
+
+[[permission]]
+identifier = "deny-start-view"
+description = "Denies the start_view command without any pre-configured scope."
+commands.deny = ["start_view"]

@@ -1,12 +1,16 @@
 // The main window: view switching and the Today screen. The Library lives in library.js.
 import "./library.js";
+import { refreshSettings } from "./settings.js";
+import { refreshHistory } from "./history.js";
+import { refreshTimeline } from "./timeline.js";
+import { refreshReviews } from "./reviews.js";
 
 const invoke = (command, args) => window.__TAURI_INTERNALS__.invoke(command, args);
 const $ = (id) => document.getElementById(id);
 
 // --- Views ---------------------------------------------------------------------------------------
 
-const views = ["today", "library"];
+const views = ["today", "library", "history", "timeline", "reviews", "settings"];
 let current = "today";
 
 function show(view) {
@@ -17,6 +21,10 @@ function show(view) {
     else button.removeAttribute("aria-current");
   }
   if (view === "today") refreshToday();
+  if (view === "settings") refreshSettings();
+  if (view === "history") refreshHistory();
+  if (view === "timeline") refreshTimeline();
+  if (view === "reviews") refreshReviews();
 }
 for (const button of document.querySelectorAll("nav [data-view]")) {
   button.addEventListener("click", () => show(button.dataset.view));
@@ -115,3 +123,7 @@ setInterval(() => {
 }, 5000);
 window.addEventListener("focus", () => current === "today" && refreshToday());
 show("today");
+// Development builds can open on another screen (STILLLEAF_START_VIEW); release builds answer null.
+invoke("start_view")
+  .then((view) => views.includes(view) && show(view))
+  .catch(() => {});

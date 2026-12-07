@@ -11,6 +11,23 @@
     "allow-library-snapshot",
     "allow-import-epubs",
     "allow-open-book",
-    "allow-today-summary"
+    "allow-today-summary",
+    "allow-settings-snapshot",
+    "allow-save-reading-goals",
+    "allow-set-tracking",
+    "allow-choose-sync-folder",
+    "allow-sync-now",
+    "allow-stop-syncing",
+    "allow-export-history",
+    "allow-export-csv",
+    "allow-backup-history",
+    "allow-restore-history",
+    "allow-history-view",
+    "allow-finished-timeline",
+    "allow-book-reviews",
+    "allow-save-book-rating",
+    "allow-save-book-review",
+    "allow-mark-book-finished",
+    "allow-start-view"
   ]
 }

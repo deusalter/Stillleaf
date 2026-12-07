@@ -15,6 +15,10 @@
   <nav aria-label="Journal">
     <button type="button" data-view="today" aria-current="page">Today</button>
     <button type="button" data-view="library">Library</button>
+    <button type="button" data-view="history">History</button>
+    <button type="button" data-view="timeline">Timeline</button>
+    <button type="button" data-view="reviews">Reviews</button>
+    <button type="button" data-view="settings" class="nav-settings">Settings</button>
   </nav>
   <p class="local-note">Your books and reading stay on this PC.</p>
 </aside>
@@ -75,6 +79,120 @@
   </section>
 
   <ul id="books" class="books" aria-label="Books"></ul>
+</section>
+
+<section id="view-history" class="view" aria-labelledby="history-heading" hidden>
+  <header class="page-header history-header">
+    <div>
+      <h1 id="history-heading">History</h1>
+      <p id="history-title" class="period-title" aria-live="polite"></p>
+    </div>
+    <div class="history-controls">
+      <div id="history-scales" class="segmented" role="group" aria-label="History timescale">
+        <button type="button" data-scale="day" aria-pressed="false">Day</button>
+        <button type="button" data-scale="week" aria-pressed="false">Week</button>
+        <button type="button" data-scale="month" aria-pressed="true">Month</button>
+        <button type="button" data-scale="year" aria-pressed="false">Year</button>
+      </div>
+      <div class="stepper" role="group" aria-label="History period">
+        <button type="button" id="history-previous" aria-label="Previous month">&#x2039;</button>
+        <button type="button" id="history-next" aria-label="Next month">&#x203A;</button>
+        <button type="button" id="history-today">Today</button>
+      </div>
+    </div>
+  </header>
+  <p id="history-status" role="status" class="status" hidden></p>
+  <div id="history-content" class="atlas"></div>
+</section>
+
+<section id="view-timeline" class="view" aria-labelledby="timeline-heading" hidden>
+  <header class="page-header">
+    <div>
+      <h1 id="timeline-heading">Timeline</h1>
+      <p id="timeline-count" class="subtle"></p>
+    </div>
+  </header>
+  <p id="timeline-status" role="status" class="status" hidden></p>
+  <div class="card journal-panel">
+    <input id="timeline-search" class="search" type="search" placeholder="Find a finished title or author" aria-label="Find a finished title or author">
+    <div id="timeline-groups"></div>
+  </div>
+</section>
+
+<section id="view-reviews" class="view" aria-labelledby="reviews-heading" hidden>
+  <header class="page-header">
+    <div>
+      <h1 id="reviews-heading">Reviews</h1>
+      <p id="reviews-count" class="subtle"></p>
+    </div>
+    <button type="button" id="reviews-choose" class="primary">Choose a book</button>
+  </header>
+  <p id="reviews-status" role="status" class="status" hidden></p>
+  <div class="card journal-panel">
+    <input id="reviews-search" class="search" type="search" placeholder="Find a book or a thought" aria-label="Find a book or a thought">
+    <div id="reviews-list"></div>
+  </div>
+</section>
+
+<section id="view-settings" class="view" aria-labelledby="settings-heading" hidden>
+  <header class="page-header">
+    <div>
+      <h1 id="settings-heading">Settings</h1>
+      <p class="subtle">Reading goals, tracking, sync and your data.</p>
+    </div>
+  </header>
+  <p id="settings-status" role="status" class="status" hidden></p>
+
+  <div class="settings">
+    <form id="goals-form" class="card settings-group" aria-labelledby="goals-title">
+      <h2 id="goals-title">Reading goals</h2>
+      <fieldset class="segmented-field">
+        <legend>Daily goal in</legend>
+        <label><input type="radio" name="unit" value="pages"> Pages</label>
+        <label><input type="radio" name="unit" value="minutes"> Minutes</label>
+      </fieldset>
+      <div class="field-row">
+        <label class="field">Pages a day <input id="goal-pages" type="number" min="1" max="10000" step="1" required></label>
+        <label class="field">Minutes a day <input id="goal-minutes" type="number" min="1" max="1440" step="1" required></label>
+      </div>
+      <label class="check"><input id="annual-on" type="checkbox"> A yearly books goal</label>
+      <label class="field" id="annual-field">Books this year <input id="annual-books" type="number" min="1" max="10000" step="1"></label>
+      <p class="hint">A new daily goal applies from today; earlier days keep the goal they had.</p>
+      <div class="actions"><button type="submit" class="primary">Save goals</button></div>
+    </form>
+
+    <section class="card settings-group" aria-labelledby="tracking-title">
+      <h2 id="tracking-title">Tracking</h2>
+      <label class="check"><input id="tracking-on" type="checkbox"> Track reading</label>
+      <p class="hint">Time counts only while a book is open in front of you. It pauses when you switch away, lock this PC, or it sleeps. Nothing is guessed from typing or the mouse.</p>
+      <p class="hint">Calendar days use this PC's time zone: <strong id="timezone"></strong>.</p>
+    </section>
+
+    <section class="card settings-group" aria-labelledby="sync-title">
+      <h2 id="sync-title">Your devices</h2>
+      <p class="hint">Sync through a folder that keeps itself the same on each device, such as one in OneDrive or iCloud for Windows. Choose the same folder in Stillleaf on your Mac, iPhone or iPad. There is no Stillleaf account or server.</p>
+      <p id="sync-folder" class="mono"></p>
+      <p id="sync-result" class="hint" role="status"></p>
+      <div class="actions">
+        <button type="button" id="sync-choose">Choose folder…</button>
+        <button type="button" id="sync-now" hidden>Sync now</button>
+        <button type="button" id="sync-stop" class="quiet" hidden>Stop syncing</button>
+      </div>
+    </section>
+
+    <section class="card settings-group" aria-labelledby="data-title">
+      <h2 id="data-title">Your data</h2>
+      <p class="hint">Everything stays on this PC unless you sync or export it. Exports and backups you save elsewhere are yours to keep or delete.</p>
+      <div class="actions">
+        <button type="button" id="export-json">Export history (JSON)…</button>
+        <button type="button" id="export-csv">Export CSV…</button>
+        <button type="button" id="backup">Back up…</button>
+        <button type="button" id="restore" class="quiet">Restore from backup…</button>
+      </div>
+      <p class="hint">A backup from Stillleaf on a Mac restores here too.</p>
+      <p class="hint">Data folder: <span id="data-folder" class="mono"></span></p>
+    </section>
+  </div>
 </section>
 </main>
 

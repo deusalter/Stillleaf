@@ -17,6 +17,7 @@ pub const COVER_SCHEME: &str = "library";
 
 /// Where this user's Stillleaf data lives (`%APPDATA%\com.stillleaf.windows`).
 pub struct Paths {
+    pub root: PathBuf,
     pub history: PathBuf,
     pub publications: PathBuf,
     pub covers: PathBuf,
@@ -26,6 +27,7 @@ pub struct Paths {
 impl Paths {
     pub fn new(root: &Path) -> Self {
         Paths {
+            root: root.to_path_buf(),
             history: root.join("history.sqlite"),
             publications: root.join("Publications"),
             covers: root.join("Covers"),
@@ -80,6 +82,8 @@ pub struct ImportResult {
     duplicate: bool,
     title: Option<String>,
     pub message: Option<String>,
+    /// The book's edition, when it is in the Library now.
+    pub edition_id: Option<String>,
 }
 
 impl Library {
@@ -182,6 +186,7 @@ impl Library {
                 duplicate: outcome.already_imported(),
                 title: Some(outcome.publication.title.clone()),
                 message: None,
+                edition_id: Some(outcome.edition_id.clone()),
             },
             Err(message) => ImportResult {
                 file,
@@ -189,6 +194,7 @@ impl Library {
                 duplicate: false,
                 title: None,
                 message: Some(message),
+                edition_id: None,
             },
         }
     }

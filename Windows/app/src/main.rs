@@ -1,9 +1,11 @@
 // No console window behind the app in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod journal_views;
 mod library;
 mod reader_launch;
 mod reader_protocol;
+mod settings;
 mod today;
 mod tracker;
 
@@ -264,18 +266,67 @@ async fn reader_event(
     Ok(())
 }
 
+/// The `.epub` paths Windows passes when someone opens books with Stillleaf: absolute, never the
+/// executable itself or a switch, as the Electron host's `epubArguments` decided.
+fn epub_arguments(argv: &[String]) -> Vec<PathBuf> {
+    argv.iter()
+        .skip(1)
+        .map(PathBuf::from)
+        .filter(|path| {
+            path.is_absolute()
+                && path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("epub"))
+        })
+        .collect()
+}
+
+/// Imports books opened from File Explorer and opens the last one; import never credits reading.
+fn open_from_explorer(app: &AppHandle, argv: &[String]) {
+    let files = epub_arguments(argv);
+    if files.is_empty() {
+        return;
+    }
+    let Some(library) = app.try_state::<Arc<Library>>() else {
+        return;
+    };
+    // Every file is imported; the last one that made it into the Library is opened.
+    let mut edition = None;
+    for file in &files {
+        if let Some(id) = library.import(file).edition_id {
+            edition = Some(id);
+        }
+    }
+    if let Some(edition) = edition {
+        let _ = open_edition(app, &edition);
+    }
+}
+
+/// Plain words for the failures a person can do something about.
+fn startup_message(error: &str) -> String {
+    if error.contains("0x800700AA") || error.contains("in use") {
+        "Stillleaf is still closing from last time. Wait a few seconds and open it again.".into()
+    } else if error.contains("WebView2") {
+        format!("Stillleaf needs Microsoft Edge WebView2, which is part of Windows 11. Install or repair it from Microsoft, then open Stillleaf again.\n\n{error}")
+    } else {
+        format!("Stillleaf could not open its data or windows.\n\n{error}")
+    }
+}
+
 fn main() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         // One Stillleaf per user: a second launch (an .epub opened from Explorer, a second Start-menu click)
         // brings the running Library forward instead of fighting over the WebView2 data folder.
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(library) = app.get_webview_window("library") {
                 let _ = library.unminimize();
                 let _ = library.set_focus();
             }
+            open_from_explorer(app, &argv);
         }))
         .plugin(tauri_plugin_dialog::init())
         .manage(ReaderSessions::default())
+        .manage(journal_views::HistoryNavigation::default())
         .register_uri_scheme_protocol(SCHEME, |ctx, request| {
             ctx.app_handle().state::<ReaderSessions>().respond(&request)
         })
@@ -293,14 +344,45 @@ fn main() {
             reader_event,
             library_snapshot,
             today_summary,
+            settings::commands::settings_snapshot,
+            settings::commands::save_reading_goals,
+            settings::commands::set_tracking,
+            settings::commands::choose_sync_folder,
+            settings::commands::sync_now,
+            settings::commands::stop_syncing,
+            settings::commands::export_history,
+            settings::commands::export_csv,
+            settings::commands::backup_history,
+            settings::commands::restore_history,
             import_epubs,
-            open_book
+            open_book,
+            journal_views::history_view,
+            journal_views::finished_timeline,
+            journal_views::book_reviews,
+            journal_views::save_book_rating,
+            journal_views::save_book_review,
+            journal_views::mark_book_finished,
+            journal_views::start_view
         ])
         .setup(|app| {
             let root = data_root(app.handle())?;
             let library = Arc::new(Library::open(&root)?);
             app.manage(Arc::clone(&library));
-            app.manage(Tracker::start(library)?);
+            // Development: throwaway sample data for the journal screens.
+            #[cfg(debug_assertions)]
+            journal_views::import_sample(&library)?;
+            let settings = Arc::new(settings::Settings::open(&root));
+            let tracker = Tracker::start(Arc::clone(&library))?;
+            tracker.set_enabled(settings.tracking_enabled());
+            let timezone = tracker.status().timezone_id;
+            library.with_store(|store| settings::seed_default_goal(store, &timezone))?;
+            // A first sync pass once the library has loaded, as on the Mac.
+            settings.sync_automatically(Arc::clone(&library), Arc::clone(&tracker), vec![]);
+            app.manage(tracker);
+            app.manage(settings);
+            // An .epub double-clicked in File Explorer starts Stillleaf with its path.
+            let argv: Vec<String> = std::env::args().collect();
+            open_from_explorer(app.handle(), &argv);
             // Development smoke: open a reader at launch to check the protocol and the event bridge.
             #[cfg(debug_assertions)]
             if std::env::var_os("STILLLEAF_OPEN_SAMPLE_READER").is_some() {
@@ -328,15 +410,39 @@ fn main() {
                     tracker.nudge();
                 }
             }
-        })
-        .build(tauri::generate_context!())
-        .expect("Stillleaf could not start")
-        .run(|app, event| {
-            // Close the running session cleanly so its last seconds are saved.
-            if let tauri::RunEvent::Exit = event {
-                if let Some(tracker) = app.try_state::<Arc<Tracker>>() {
-                    tracker.stop();
+            // Returning to the Library syncs, at most once a minute, as the Mac does on reactivation.
+            if let tauri::WindowEvent::Focused(true) = event {
+                let app = window.app_handle();
+                if window.label() == "library" {
+                    if let (Some(settings), Some(library), Some(tracker)) = (
+                        app.try_state::<Arc<settings::Settings>>(),
+                        app.try_state::<Arc<Library>>(),
+                        app.try_state::<Arc<Tracker>>(),
+                    ) {
+                        let busy = app.state::<ReaderSessions>().open_editions();
+                        settings.sync_automatically(
+                            Arc::clone(&library),
+                            Arc::clone(&tracker),
+                            busy,
+                        );
+                    }
                 }
             }
-        });
+        })
+        .build(tauri::generate_context!());
+    let app = match app {
+        Ok(app) => app,
+        Err(error) => {
+            stillleaf_platform::show_startup_error(&startup_message(&error.to_string()));
+            std::process::exit(1);
+        }
+    };
+    app.run(|app, event| {
+        // Close the running session cleanly so its last seconds are saved.
+        if let tauri::RunEvent::Exit = event {
+            if let Some(tracker) = app.try_state::<Arc<Tracker>>() {
+                tracker.stop();
+            }
+        }
+    });
 }

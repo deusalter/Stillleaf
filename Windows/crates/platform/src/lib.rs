@@ -94,6 +94,14 @@ pub fn idle_seconds() -> f64 {
     }
 }
 
+/// Tells the person why Stillleaf cannot start, when there is no window yet to say it in.
+pub fn show_startup_error(message: &str) {
+    #[cfg(windows)]
+    win::message_box("Stillleaf could not start", message);
+    #[cfg(not(windows))]
+    eprintln!("Stillleaf could not start: {message}");
+}
+
 /// Whether the window with this native handle is the foreground window (or owns it, such as an open
 /// dialog), is visible, and is not minimised.
 pub fn is_in_front(hwnd: isize) -> bool {
@@ -305,6 +313,20 @@ mod win {
                 info.Level == 1 && info.Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK;
             WTSFreeMemory(buffer.0 as *mut _);
             locked
+        }
+    }
+
+    pub fn message_box(title: &str, message: &str) {
+        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+        let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let (title, message) = (wide(title), wide(message));
+        unsafe {
+            MessageBoxW(
+                None,
+                PCWSTR(message.as_ptr()),
+                PCWSTR(title.as_ptr()),
+                MB_OK | MB_ICONERROR,
+            );
         }
     }
 

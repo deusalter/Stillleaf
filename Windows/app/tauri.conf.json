@@ -35,8 +35,36 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
-    "publisher": "Stillleaf",
+    "publisher": "Abhinav Shiva Surya Varma Namboori",
     "category": "Productivity",
-    "shortDescription": "A quiet reading journal with a built-in EPUB reader."
-  }
+    "shortDescription": "A quiet reading journal with a built-in EPUB reader.",
+    "resources": {
+      "../../Reader/desktop/reader/dist/": "reader/",
+      "../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "epub"
+        ],
+        "name": "EPUB book",
+        "description": "EPUB book",
+        "mimeType": "application/epub+zip",
+        "role": "Viewer"
+      }
+    ],
+    "copyright": "© 2026 Abhinav Shiva Surya Varma Namboori",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  },
+  "version": "0.1.0"
 }

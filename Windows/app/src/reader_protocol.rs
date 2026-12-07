@@ -70,6 +70,16 @@ impl ReaderSessions {
         self.sessions.lock().unwrap().remove(id);
     }
 
+    /// Editions open in a reader now. Sync publishes them as they stand but does not write to them.
+    pub fn open_editions(&self) -> Vec<String> {
+        self.sessions
+            .lock()
+            .unwrap()
+            .values()
+            .filter_map(|s| s.publication.as_ref().map(|p| p.id.clone()))
+            .collect()
+    }
+
     pub fn session(&self, id: &str) -> Option<Arc<ReaderSession>> {
         self.sessions.lock().unwrap().get(id).cloned()
     }
