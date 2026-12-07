@@ -10,14 +10,17 @@ Apple Books tracking, Apple Books history sync and iTunes cover lookup are Mac-o
 
 Working on Windows 11 today:
 
-- **Library**: imports EPUBs (file picker, or double-clicking an `.epub` once installed), lists books with their covers, and opens them.
+- **Library**: imports EPUBs (file picker, drag and drop, or double-clicking an `.epub` once installed), lists books with their covers, opens them, and removes them (the EPUB goes to the Recycle Bin; sync tells other devices).
 - **Reader**: the shared renderer in its own window, with contents, search, bookmarks, highlights and appearance. Each book's place, bookmarks and highlights are saved and come back on reopening.
 - **Reading time**: credited only while a ready reader is the foreground window, and paused for a locked session, sleep or a dark display. Forward page turns record page evidence as on the Mac.
+- **Add reading**: time and/or pages read away from the reader, checked with the Mac's rules and wording.
 - **Today**: the daily goal in its unit, the last seven days, the goal streak and the yearly books goal.
-- **Settings**: reading goals, tracking on or off, sync through a chosen folder, JSON and CSV export, backup and restore (a Mac backup restores here too).
+- **History, Timeline, Reviews**: day/week/month/year history, finished books by year, quarter-star ratings, private reviews and Mark as finished.
+- **Settings**: reading goals, tracking on or off, open at sign-in (off by default, starts minimized), sync through a chosen folder, JSON and CSV export, backup and restore (a Mac backup restores here too), and Check for updates against `/updates/windows.json`.
+- **Installer**: a 4.3 MB per-user NSIS installer (`.github/workflows/windows-release.yml` builds it from a `windows-v*` tag).
 - **Mac compatibility**: checked against files the Mac's own store wrote (`Tests/Fixtures/interop`).
 
-Still to come: History, Timeline and Reviews screens, Discord, the update check, start at sign-in, signing, and a Windows hardware pass (display scaling, accessibility).
+Still to come: corrections (editing or splitting a recorded session), merging books, code signing, a mixed Mac + Windows sync run on CI, and a Windows hardware pass (display scaling, screen reader).
 
 ## Build and run
 
