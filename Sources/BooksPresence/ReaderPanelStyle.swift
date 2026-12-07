@@ -1,4 +1,5 @@
 import AppKit
+import os
 import SwiftUI
 
 // The reader's panels share one visual language. In the native reader, Appearance, Contents,
@@ -380,6 +381,7 @@ struct ReaderToggleRow: View {
     private(set) var swallowReopen = false
     /// Counts each time the panel opens, so work started while it was open can tell whether it is still the same opening.
     private(set) var session = 0
+    private var shownAt = Date()
     var anchorHit: ((NSEvent) -> Bool)?
     var didShow: (() -> Void)?
     var didClose: (() -> Void)?
@@ -415,7 +417,7 @@ struct ReaderToggleRow: View {
         // Over a full-screen reader the panel must belong to that space: without this, macOS drops it
         // when the full-screen toolbar slides away, so it vanished as soon as the pointer left it.
         panel.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
-        panel.dismiss = { [weak self] in self?.close() }
+        panel.dismiss = { [weak self] in self?.close("Escape") }
         panel.setAccessibilityLabel("Appearance")
         container.wantsLayer = true
         container.layer?.cornerRadius = ReaderPanelMetrics.radius
@@ -480,7 +482,7 @@ struct ReaderToggleRow: View {
     func show(over owner: NSWindow, below anchor: NSRect? = nil) {
         guard !isShown else { return }
         self.owner = owner
-        session += 1
+        session += 1; shownAt = Date()
         let area = owner.contentLayoutRect
         let contentTop = owner.convertToScreen(NSRect(x: area.minX, y: area.maxY, width: 0, height: 0)).origin.y
         var top = contentTop - 8
@@ -498,11 +500,20 @@ struct ReaderToggleRow: View {
         panel.makeKeyAndOrderFront(nil)
         panel.invalidateShadow()
         installMonitors()
+        let opened = "open \(panel.title) #\(session) appActive=\(NSApp.isActive) ownerKey=\(owner.isKeyWindow) panelKey=\(panel.isKeyWindow)"
+        Self.log.notice("\(opened, privacy: .public)")
         didShow?(); didChange?()
     }
 
-    func close() {
+    /// Why panels open and close, in the unified log: `log show --last 10m --info --predicate 'subsystem == "com.bookspresence.app" && category == "reader-panels"'`.
+    static let log = Logger(subsystem: "com.bookspresence.app", category: "reader-panels")
+
+    /// `reason` names an event the panel watches; otherwise the caller is recorded.
+    func close(_ reason: String? = nil, file: StaticString = #fileID, line: UInt = #line) {
         guard isShown else { return }
+        let why = reason ?? "\(file):\(line)"
+        let closed = "close \(panel.title) #\(session) after \(String(format: "%.2f", Date().timeIntervalSince(shownAt)))s: \(why)"
+        Self.log.notice("\(closed, privacy: .public)")
         removeMonitors()
         let wasKey = panel.isKeyWindow
         owner?.removeChildWindow(panel)
@@ -526,18 +537,21 @@ struct ReaderToggleRow: View {
             if hit === NSColorPanel.shared || name.contains("Menu") || name.contains("Popup") { return event }
             // The button that opened the panel may sit in the reader window or, in full screen, in the
             // toolbar's own window; `anchorHit` checks the window, so both count as the same button.
-            if anchorHit?(event) == true {
+            let onAnchor = anchorHit?(event) == true
+            if onAnchor {
                 swallowReopen = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.swallowReopen = false }
             }
-            close()
+            close("click in \(name)\(hit === owner ? " (reader)" : "")\(onAnchor ? " on its own button" : "") type=\(event.type.rawValue) count=\(event.clickCount)")
             return event
         }
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.close() }
+        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] event in
+            let why = "click in another app (frontmost \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?")) type=\(event.type.rawValue)"
+            Task { @MainActor [weak self] in self?.close(why) }
         }
         resignObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.close() }
+            let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
+            Task { @MainActor [weak self] in self?.close("app resigned active (frontmost \(app))") }
         }
     }
 
