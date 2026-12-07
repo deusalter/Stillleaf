@@ -1,0 +1,21 @@
+[package]
+name = "stillleaf-app"
+description = "Stillleaf for Windows: the Tauri shell around the Rust journal core and the shared EPUB reader."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "stillleaf"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true

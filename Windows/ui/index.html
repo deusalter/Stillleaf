@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stillleaf</title>
+<style>
+  :root { color-scheme: light dark; --paper: #f5f8f5; --ink: #183d33; --moss: #176650; }
+  @media (prefers-color-scheme: dark) { :root { --paper: #13201b; --ink: #e5eeea; --moss: #7cc3a8; } }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--paper); color: var(--ink); font: 15px/1.5 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
+  button { font: inherit; padding: .5rem 1rem; border-radius: 8px; border: 1px solid var(--moss); background: transparent; color: var(--moss); cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Stillleaf</h1>
+  <p>The Windows journal is being built. This window is the shell.</p>
+  <button id="sample" type="button">Open the reader</button>
+  <p id="status" role="status"></p>
+</main>
+<script type="module">
+  const invoke = window.__TAURI_INTERNALS__.invoke;
+  document.querySelector("#sample").addEventListener("click", async () => {
+    try { await invoke("open_sample_reader"); }
+    catch (error) { document.querySelector("#status").textContent = String(error); }
+  });
+</script>
+</body>
+</html>
