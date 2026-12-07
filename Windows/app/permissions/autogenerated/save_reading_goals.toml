@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-reading-goals"
+description = "Enables the save_reading_goals command without any pre-configured scope."
+commands.allow = ["save_reading_goals"]
+
+[[permission]]
+identifier = "deny-save-reading-goals"
+description = "Denies the save_reading_goals command without any pre-configured scope."
+commands.deny = ["save_reading_goals"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-stop-syncing"
+description = "Enables the stop_syncing command without any pre-configured scope."
+commands.allow = ["stop_syncing"]
+
+[[permission]]
+identifier = "deny-stop-syncing"
+description = "Denies the stop_syncing command without any pre-configured scope."
+commands.deny = ["stop_syncing"]

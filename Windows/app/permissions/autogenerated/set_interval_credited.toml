@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-interval-credited"
+description = "Enables the set_interval_credited command without any pre-configured scope."
+commands.allow = ["set_interval_credited"]
+
+[[permission]]
+identifier = "deny-set-interval-credited"
+description = "Denies the set_interval_credited command without any pre-configured scope."
+commands.deny = ["set_interval_credited"]

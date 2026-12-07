@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stillleaf</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<aside class="sidebar">
+  <div class="brand">
+    <svg class="pageleaf" viewBox="0 0 100 100" aria-hidden="true"><path d="M47 78C22 77 12 59 17 25C33 27 45 40 47 59ZM54 78C53 48 64 24 86 14C91 45 81 68 54 78Z"/></svg>
+    <span>Stillleaf</span>
+  </div>
+  <nav aria-label="Journal">
+    <button type="button" data-view="today" aria-current="page">Today</button>
+    <button type="button" data-view="library">Library</button>
+    <button type="button" data-view="history">History</button>
+    <button type="button" data-view="timeline">Timeline</button>
+    <button type="button" data-view="reviews">Reviews</button>
+    <button type="button" data-view="settings" class="nav-settings">Settings</button>
+  </nav>
+  <p class="local-note">Your books and reading stay on this PC.</p>
+</aside>
+
+<main>
+<section id="view-today" class="view" aria-labelledby="today-heading">
+  <header class="page-header">
+    <div>
+      <h1 id="today-heading">Today</h1>
+      <p id="today-date" class="subtle"></p>
+    </div>
+    <button type="button" id="add-reading" class="primary">Add reading</button>
+  </header>
+  <p id="today-failure" role="alert" class="status alert" hidden></p>
+  <p id="today-notice" role="status" class="status" hidden></p>
+  <div class="today-grid">
+    <article class="card goal-card">
+      <div class="ring" aria-hidden="true">
+        <svg viewBox="0 0 120 120"><circle class="ring-track" cx="60" cy="60" r="52"/><circle id="ring-fill" class="ring-fill" cx="60" cy="60" r="52" pathLength="100"/></svg>
+        <div class="ring-label"><strong id="goal-value">0</strong><span id="goal-unit">min</span></div>
+      </div>
+      <div>
+        <h2>Daily goal</h2>
+        <p id="goal-text" class="lead"></p>
+        <ol id="week" class="week" aria-label="The last seven days"></ol>
+      </div>
+    </article>
+    <article class="card">
+      <h2>Streak</h2>
+      <p class="figure"><strong id="streak-current">0</strong> <span id="streak-unit">days</span></p>
+      <p id="streak-longest" class="subtle"></p>
+    </article>
+    <article class="card">
+      <h2>Reading now</h2>
+      <p id="now-reading" class="lead"></p>
+      <p id="now-detail" class="subtle"></p>
+    </article>
+    <article class="card" id="annual-card" hidden>
+      <h2>This year</h2>
+      <p class="figure"><strong id="annual-finished">0</strong> <span id="annual-target"></span></p>
+    </article>
+  </div>
+</section>
+
+<section id="view-library" class="view" aria-labelledby="library-heading" hidden>
+  <header class="page-header">
+    <div>
+      <h1 id="library-heading">Library</h1>
+      <p id="count" class="subtle"></p>
+    </div>
+    <button type="button" id="import" class="primary">Import EPUBs</button>
+  </header>
+
+  <p id="status" role="status" class="status" hidden></p>
+
+  <section id="empty" class="empty" hidden>
+    <h2>Make yourself at home.</h2>
+    <p>Import an EPUB to read it here. Stillleaf keeps a copy, so the original can stay where it is.</p>
+    <button type="button" id="import-empty" class="primary">Import EPUBs</button>
+  </section>
+
+  <ul id="books" class="books" aria-label="Books"></ul>
+</section>
+
+<section id="view-history" class="view" aria-labelledby="history-heading" hidden>
+  <header class="page-header history-header">
+    <div>
+      <h1 id="history-heading">History</h1>
+      <p id="history-title" class="period-title" aria-live="polite"></p>
+    </div>
+    <div class="history-controls">
+      <div id="history-scales" class="segmented" role="group" aria-label="History timescale">
+        <button type="button" data-scale="day" aria-pressed="false">Day</button>
+        <button type="button" data-scale="week" aria-pressed="false">Week</button>
+        <button type="button" data-scale="month" aria-pressed="true">Month</button>
+        <button type="button" data-scale="year" aria-pressed="false">Year</button>
+      </div>
+      <div class="stepper" role="group" aria-label="History period">
+        <button type="button" id="history-previous" aria-label="Previous month">&#x2039;</button>
+        <button type="button" id="history-next" aria-label="Next month">&#x203A;</button>
+        <button type="button" id="history-today">Today</button>
+      </div>
+    </div>
+  </header>
+  <p id="history-status" role="status" class="status" hidden></p>
+  <div id="history-content" class="atlas"></div>
+</section>
+
+<section id="view-timeline" class="view" aria-labelledby="timeline-heading" hidden>
+  <header class="page-header">
+    <div>
+      <h1 id="timeline-heading">Timeline</h1>
+      <p id="timeline-count" class="subtle"></p>
+    </div>
+  </header>
+  <p id="timeline-status" role="status" class="status" hidden></p>
+  <div class="card journal-panel">
+    <input id="timeline-search" class="search" type="search" placeholder="Find a finished title or author" aria-label="Find a finished title or author">
+    <div id="timeline-groups"></div>
+  </div>
+</section>
+
+<section id="view-reviews" class="view" aria-labelledby="reviews-heading" hidden>
+  <header class="page-header">
+    <div>
+      <h1 id="reviews-heading">Reviews</h1>
+      <p id="reviews-count" class="subtle"></p>
+    </div>
+    <button type="button" id="reviews-choose" class="primary">Choose a book</button>
+  </header>
+  <p id="reviews-status" role="status" class="status" hidden></p>
+  <div class="card journal-panel">
+    <input id="reviews-search" class="search" type="search" placeholder="Find a book or a thought" aria-label="Find a book or a thought">
+    <div id="reviews-list"></div>
+  </div>
+</section>
+
+<section id="view-settings" class="view" aria-labelledby="settings-heading" hidden>
+  <header class="page-header">
+    <div>
+      <h1 id="settings-heading">Settings</h1>
+      <p class="subtle">Reading goals, tracking, sync and your data.</p>
+    </div>
+  </header>
+  <p id="settings-status" role="status" class="status" hidden></p>
+
+  <div class="settings">
+    <form id="goals-form" class="card settings-group" aria-labelledby="goals-title">
+      <h2 id="goals-title">Reading goals</h2>
+      <fieldset class="segmented-field">
+        <legend>Daily goal in</legend>
+        <label><input type="radio" name="unit" value="pages"> Pages</label>
+        <label><input type="radio" name="unit" value="minutes"> Minutes</label>
+      </fieldset>
+      <div class="field-row">
+        <label class="field">Pages a day <input id="goal-pages" type="number" min="1" max="10000" step="1" required></label>
+        <label class="field">Minutes a day <input id="goal-minutes" type="number" min="1" max="1440" step="1" required></label>
+      </div>
+      <label class="check"><input id="annual-on" type="checkbox"> A yearly books goal</label>
+      <label class="field" id="annual-field">Books this year <input id="annual-books" type="number" min="1" max="10000" step="1"></label>
+      <p class="hint">A new daily goal applies from today; earlier days keep the goal they had.</p>
+      <div class="actions"><button type="submit" class="primary">Save goals</button></div>
+    </form>
+
+    <section class="card settings-group" aria-labelledby="tracking-title">
+      <h2 id="tracking-title">Tracking</h2>
+      <label class="check"><input id="tracking-on" type="checkbox"> Track reading</label>
+      <label class="check"><input id="open-at-login" type="checkbox"> Open Stillleaf when I sign in</label>
+      <p class="hint">Time counts only while a book is open in front of you. It pauses when you switch away, lock this PC, or it sleeps. Nothing is guessed from typing or the mouse.</p>
+      <p class="hint">Calendar days use this PC's time zone: <strong id="timezone"></strong>.</p>
+    </section>
+
+    <section class="card settings-group" aria-labelledby="sync-title">
+      <h2 id="sync-title">Your devices</h2>
+      <p class="hint">Sync through a folder that keeps itself the same on each device, such as one in OneDrive or iCloud for Windows. Choose the same folder in Stillleaf on your Mac, iPhone or iPad. There is no Stillleaf account or server.</p>
+      <p id="sync-folder" class="mono"></p>
+      <p id="sync-result" class="hint" role="status"></p>
+      <div class="actions">
+        <button type="button" id="sync-choose">Choose folder…</button>
+        <button type="button" id="sync-now" hidden>Sync now</button>
+        <button type="button" id="sync-stop" class="quiet" hidden>Stop syncing</button>
+      </div>
+    </section>
+
+    <section class="card settings-group sharing" aria-labelledby="sharing-title">
+      <h2 id="sharing-title">Sharing</h2>
+      <label class="check"><input id="discord-on" type="checkbox"> Share reading on Discord</label>
+      <p class="hint">Shows the book open in Stillleaf on your Discord profile, through the Discord app on this PC. Switching away, locking this PC or closing the book clears it, and so do 20 minutes without reading. Off unless you turn it on.</p>
+      <p id="discord-status" class="hint discord-status" role="status"></p>
+      <form id="discord-form" class="sharing-form" autocomplete="off">
+        <label class="field">Discord Application ID <input id="discord-app-id" type="text" inputmode="numeric" spellcheck="false" maxlength="32" placeholder="Application ID"></label>
+        <p class="hint">From your application in the Discord Developer Portal (<span class="mono">discord.com/developers/applications</span>). It is not a token; Stillleaf never signs in to Discord.</p>
+        <label class="field">Fallback artwork (optional) <input id="discord-asset" type="text" spellcheck="false" maxlength="128" placeholder="Uploaded asset key"></label>
+        <p class="hint">The name of an image uploaded to that application. Leave it blank if you haven't uploaded one; your covers are never uploaded.</p>
+        <div class="actions"><button type="submit" id="discord-save">Save Discord details</button></div>
+        <p id="discord-last" class="hint" hidden></p>
+      </form>
+    </section>
+
+    <section class="card settings-group" aria-labelledby="data-title">
+      <h2 id="data-title">Your data</h2>
+      <p class="hint">Everything stays on this PC unless you sync or export it. Exports and backups you save elsewhere are yours to keep or delete.</p>
+      <div class="actions">
+        <button type="button" id="export-json">Export history (JSON)…</button>
+        <button type="button" id="export-csv">Export CSV…</button>
+        <button type="button" id="backup">Back up…</button>
+        <button type="button" id="restore" class="quiet">Restore from backup…</button>
+        <button type="button" id="delete-all" class="danger">Delete all data…</button>
+      </div>
+      <p class="hint">A backup from Stillleaf on a Mac restores here too.</p>
+      <p class="hint">Data folder: <span id="data-folder" class="mono"></span></p>
+    </section>
+
+    <section class="card settings-group" aria-labelledby="updates-title">
+      <h2 id="updates-title">Updates</h2>
+      <p id="about-version" class="hint"></p>
+      <p id="update-result" class="hint" role="status"></p>
+      <div class="actions">
+        <button type="button" id="check-updates">Check for updates</button>
+        <button type="button" id="open-update" class="primary" hidden>Open download page</button>
+      </div>
+      <p class="hint">Checking asks the Stillleaf website whether a newer version exists. The request carries only the app version. Stillleaf never downloads or installs anything itself.</p>
+      <div class="actions"><button type="button" id="show-notices" class="quiet">Open-source licences</button></div>
+    </section>
+  </div>
+</section>
+</main>
+
+<dialog id="welcome-dialog" class="sheet welcome" aria-labelledby="welcome-title">
+  <form id="welcome-form" method="dialog">
+    <section data-step="1">
+      <svg class="pageleaf welcome-leaf" viewBox="0 0 100 100" aria-hidden="true"><path d="M47 78C22 77 12 59 17 25C33 27 45 40 47 59ZM54 78C53 48 64 24 86 14C91 45 81 68 54 78Z"/></svg>
+      <h2 id="welcome-title">Welcome to Stillleaf</h2>
+      <p class="lead">A quiet reading journal with its own EPUB reader.</p>
+      <p class="hint">Stillleaf keeps your reading time, pages and books on this PC. Time counts only while a book is open in front of you, and pauses when you switch away, lock or sleep. There is no account.</p>
+    </section>
+    <section data-step="2" hidden>
+      <h2>A daily goal</h2>
+      <p class="hint">Something small you can keep. You can change it any time in Settings.</p>
+      <fieldset class="segmented-field">
+        <legend>Count</legend>
+        <label><input type="radio" name="welcome-unit" value="pages" checked> Pages</label>
+        <label><input type="radio" name="welcome-unit" value="minutes"> Minutes</label>
+      </fieldset>
+      <label class="field">A day <input id="welcome-goal" type="number" min="1" max="10000" step="1" value="20" required></label>
+      <label class="check"><input id="welcome-annual-on" type="checkbox"> A yearly books goal</label>
+      <label class="field" id="welcome-annual-field" hidden>Books this year <input id="welcome-annual" type="number" min="1" max="10000" step="1" value="12"></label>
+    </section>
+    <section data-step="3" hidden>
+      <h2>Your books</h2>
+      <p class="hint">Import EPUBs to read them here. Stillleaf keeps its own copy, so the originals can stay where they are. Books from Kindle and other stores that lock their files cannot be opened.</p>
+      <div class="actions">
+        <button type="button" id="welcome-import" class="primary">Import EPUBs…</button>
+        <button type="button" id="welcome-sync">Sync with my Mac or iPhone…</button>
+      </div>
+      <p id="welcome-result" class="hint" role="status"></p>
+    </section>
+    <p id="welcome-error" class="hint failed" role="alert"></p>
+    <div class="actions welcome-nav">
+      <button type="button" id="welcome-skip" class="quiet">Skip</button>
+      <button type="button" id="welcome-back" class="quiet" hidden>Back</button>
+      <button type="submit" id="welcome-next" class="primary">Continue</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="notices-dialog" class="sheet notices" aria-labelledby="notices-title">
+  <form method="dialog">
+    <h2 id="notices-title">Open-source licences</h2>
+    <p class="hint">Stillleaf is built with open-source software. These are its licences and notices.</p>
+    <div class="segmented-field" role="radiogroup" aria-label="Notices">
+      <label><input type="radio" name="notices" value="windows" checked> This app</label>
+      <label><input type="radio" name="notices" value="shared"> Reader and fonts</label>
+    </div>
+    <pre id="notices-text" class="notices-text" tabindex="0"></pre>
+    <div class="actions"><button type="submit" class="primary">Done</button></div>
+  </form>
+</dialog>
+
+<dialog id="reading-dialog" class="sheet" aria-labelledby="reading-title">
+  <form id="reading-form" method="dialog">
+    <h2 id="reading-title">Add reading</h2>
+    <p class="hint">For time or pages read away from Stillleaf's reader, such as a paper book. It is labelled as entered by you.</p>
+    <label class="field">Book
+      <select id="reading-book"></select>
+    </label>
+    <div id="reading-new-book" class="field-row" hidden>
+      <label class="field">Title <input id="reading-title-input" type="text" maxlength="500"></label>
+      <label class="field">Author <input id="reading-author" type="text" maxlength="500"></label>
+    </div>
+    <div class="field-row">
+      <label class="field">Day <input id="reading-date" type="date" required></label>
+      <label class="field">Finished at <input id="reading-time" type="time" required></label>
+    </div>
+    <div class="field-row">
+      <label class="field">Minutes <input id="reading-minutes" type="number" min="1" max="1440" step="1" placeholder="—"></label>
+      <label class="field">Pages <input id="reading-pages" type="number" min="1" max="10000" step="1" placeholder="—"></label>
+    </div>
+    <details class="hint">
+      <summary>Log a page range instead</summary>
+      <div class="field-row">
+        <label class="field">From page <input id="reading-from" type="number" min="0" step="1"></label>
+        <label class="field">To page <input id="reading-to" type="number" min="1" step="1"></label>
+      </div>
+    </details>
+    <p id="reading-error" role="alert" class="hint failed"></p>
+    <div class="actions">
+      <button type="button" id="reading-cancel" class="quiet">Cancel</button>
+      <button type="submit" id="reading-save" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module" src="app.js"></script>
+<script type="module" src="discord.js"></script>
+</body>
+</html>

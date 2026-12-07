@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-merge-books"
+description = "Enables the merge_books command without any pre-configured scope."
+commands.allow = ["merge_books"]
+
+[[permission]]
+identifier = "deny-merge-books"
+description = "Denies the merge_books command without any pre-configured scope."
+commands.deny = ["merge_books"]

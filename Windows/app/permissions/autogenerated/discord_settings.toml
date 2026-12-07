@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-discord-settings"
+description = "Enables the discord_settings command without any pre-configured scope."
+commands.allow = ["discord_settings"]
+
+[[permission]]
+identifier = "deny-discord-settings"
+description = "Denies the discord_settings command without any pre-configured scope."
+commands.deny = ["discord_settings"]

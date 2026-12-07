@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/epub", "crates/rules", "crates/sync", "crates/platform", "crates/discord", "crates/interop", "app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "LicenseRef-Stillleaf"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+rusqlite = { version = "0.37", features = ["bundled", "backup"] }
+jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
+base64 = "0.22"
+sha2 = "0.10"
+hex = "0.4"
+quick-xml = "0.38"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+crc32fast = "1"
+sha1 = "0.10"
+unicode-normalization = "0.1"
+tempfile = "3"
