@@ -10,9 +10,16 @@ final class CoverThumbnails {
     private var pending: [String: Task<NSImage?, Never>] = [:]
 
     private init() {
-        cache.totalCostLimit = 12 * 1024 * 1024
-        cache.countLimit = 64
+        // Room for a whole shelf (a 320 px thumbnail is about 0.3 MB). A smaller cache evicted the
+        // first rows of a large library while scrolling down, so scrolling back re-decoded every
+        // cover and each one blinked through its placeholder. NSCache still yields under pressure.
+        cache.totalCostLimit = 48 * 1024 * 1024
+        cache.countLimit = 240
     }
+
+    /// The decoded thumbnail when it is already cached, so a cover scrolled back into view can
+    /// draw it in its first frame instead of its placeholder.
+    func cached(at path: String) -> NSImage? { cache.object(forKey: path as NSString) }
 
     func image(at path: String) async -> NSImage? {
         if let image = cache.object(forKey: path as NSString) { return image }

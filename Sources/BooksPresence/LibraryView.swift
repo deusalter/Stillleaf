@@ -138,7 +138,11 @@ struct LibraryView: View {
                                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                                         .foregroundStyle(ReadingPalette.secondaryInk)
                                         .accessibilityLabel("Actions for \(book.title)")
-                                    }.padding(.horizontal, 6)
+                                    }
+                                    .padding(.horizontal, 6)
+                                    // Already on the shelf's glass: on macOS 26 a live glass effect per card made every
+                                    // scrolled frame re-sample the backdrop behind dozens of buttons.
+                                    .buttonStyle(ReadingButtonStyle(glass: false))
                                 }
                             }
                         }
@@ -249,7 +253,9 @@ struct BookLibraryCard: View {
                     // clipped 150 × 225 cover, not the column or variable-height caption.
                     .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .strokeBorder(ReadingPalette.accent.opacity(hovering ? 0.55 : 0), lineWidth: 1))
-                    .shadow(color: Color.black.opacity(hovering ? 0.14 : 0), radius: 3, x: 0, y: 2)
+                    // A lift instead of a shadow: the shadow modifier kept a blur pass on every cover
+                    // in the grid, hovered or not; an offset is only a transform.
+                    .offset(y: hovering ? -2 : 0)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(book.title).font(ReadingType.bookTitle(16))
