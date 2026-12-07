@@ -29,8 +29,19 @@ jobs:
         working-directory: Windows
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Reader/desktop/reader/package-lock.json
       - name: Toolchain
-        run: rustup show && cargo --version
+        run: rustup show && cargo --version && node --version
+      # The app bundles the shared reader (tauri.conf.json resources), so tauri-build needs it built.
+      - name: Reader bundle
+        working-directory: Reader/desktop/reader
+        run: |
+          npm ci
+          npm run build
       - uses: actions/cache@v4
         with:
           path: |
