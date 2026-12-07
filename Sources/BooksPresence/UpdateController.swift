@@ -161,7 +161,6 @@ struct UpdateSettingsSection: View {
                 SettingsRow(title: "Check automatically", description: "Once a day, ask the Stillleaf website whether a newer version exists. The request carries only the app version.") {
                     GlassSwitch(label: "Check for updates automatically", isOn: $updates.automaticChecks)
                 }.disabled(!updates.isConfigured)
-                SettingsDivider()
                 SettingsRow(title: updates.versionDescription, description: updates.statusDescription) {
                     HStack(spacing: ReadingMetrics.Space.s) {
                         if case .available(let release) = updates.status {
