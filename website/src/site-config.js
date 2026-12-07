@@ -22,8 +22,8 @@
 /** @type {Readonly<SiteConfig>} */
 export const site = Object.freeze({
   origin: null,
-  contactEmail: null,
-  legal: Object.freeze({ publisher: null, effectiveDate: null }),
+  contactEmail: "abhinavnamboori@gmail.com",
+  legal: Object.freeze({ publisher: "Abhinav Shiva Surya Varma Namboori", effectiveDate: null }),
   ios: Object.freeze({ state: "coming-soon", appStoreURL: null }),
   updates: Object.freeze({
     feedPath: "/updates/macos.json",
