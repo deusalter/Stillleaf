@@ -374,14 +374,17 @@ struct BookDetailView: View {
     private var bookSettings: some View {
         ReadingSection("Book settings") {
             VStack(alignment: .leading, spacing: 0) {
-                BookDetailRow(title: "Track reading", message: "Include new reading evidence in your journal.") {
-                    Toggle("Track reading", isOn: trackingBinding).labelsHidden().toggleStyle(.switch)
+                // Grouped so the stack stays within the macOS 13 SDK's ten-view ViewBuilder limit.
+                Group {
+                    BookDetailRow(title: "Track reading", message: "Include new reading evidence in your journal.") {
+                        Toggle("Track reading", isOn: trackingBinding).labelsHidden().toggleStyle(.switch)
+                    }
+                    Hairline()
+                    BookDetailRow(title: "Share with Discord", message: "Allow this title on your Discord card when sharing is on.") {
+                        Toggle("Share with Discord", isOn: sharingBinding).labelsHidden().toggleStyle(.switch)
+                    }
+                    Hairline()
                 }
-                Hairline()
-                BookDetailRow(title: "Share with Discord", message: "Allow this title on your Discord card when sharing is on.") {
-                    Toggle("Share with Discord", isOn: sharingBinding).labelsHidden().toggleStyle(.switch)
-                }
-                Hairline()
                 discordArtwork
                 Hairline()
                 BookDetailRow(title: "Cover", message: "Changes the cover saved on this Mac. It is never uploaded or sent to Discord.") {
