@@ -236,6 +236,11 @@ impl Library {
         })
     }
 
+    /// The journal's record of one book.
+    pub fn book(&self, id: &str) -> Option<BookRecord> {
+        self.with_store(|store| store.archive().ok()?.books.into_iter().find(|b| b.id == id))
+    }
+
     pub fn publication(&self, edition_id: &str) -> Result<(EpubPublication, PathBuf), String> {
         let outcome = EpubPublicationImporter::new(&self.paths.publications)
             .load_publication(edition_id)

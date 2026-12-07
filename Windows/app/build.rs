@@ -6,6 +6,7 @@ fn main() {
             "reader_event",
             "open_sample_reader",
             "library_snapshot",
+            "today_summary",
             "import_epubs",
             "open_book",
         ]),

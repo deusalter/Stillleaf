@@ -13,15 +13,54 @@
     <span>Stillleaf</span>
   </div>
   <nav aria-label="Journal">
-    <button type="button" data-view="library" aria-current="page">Library</button>
+    <button type="button" data-view="today" aria-current="page">Today</button>
+    <button type="button" data-view="library">Library</button>
   </nav>
   <p class="local-note">Your books and reading stay on this PC.</p>
 </aside>
 
 <main>
+<section id="view-today" class="view" aria-labelledby="today-heading">
   <header class="page-header">
     <div>
-      <h1>Library</h1>
+      <h1 id="today-heading">Today</h1>
+      <p id="today-date" class="subtle"></p>
+    </div>
+  </header>
+  <p id="today-failure" role="alert" class="status alert" hidden></p>
+  <div class="today-grid">
+    <article class="card goal-card">
+      <div class="ring" aria-hidden="true">
+        <svg viewBox="0 0 120 120"><circle class="ring-track" cx="60" cy="60" r="52"/><circle id="ring-fill" class="ring-fill" cx="60" cy="60" r="52" pathLength="100"/></svg>
+        <div class="ring-label"><strong id="goal-value">0</strong><span id="goal-unit">min</span></div>
+      </div>
+      <div>
+        <h2>Daily goal</h2>
+        <p id="goal-text" class="lead"></p>
+        <ol id="week" class="week" aria-label="The last seven days"></ol>
+      </div>
+    </article>
+    <article class="card">
+      <h2>Streak</h2>
+      <p class="figure"><strong id="streak-current">0</strong> <span id="streak-unit">days</span></p>
+      <p id="streak-longest" class="subtle"></p>
+    </article>
+    <article class="card">
+      <h2>Reading now</h2>
+      <p id="now-reading" class="lead"></p>
+      <p id="now-detail" class="subtle"></p>
+    </article>
+    <article class="card" id="annual-card" hidden>
+      <h2>This year</h2>
+      <p class="figure"><strong id="annual-finished">0</strong> <span id="annual-target"></span></p>
+    </article>
+  </div>
+</section>
+
+<section id="view-library" class="view" aria-labelledby="library-heading" hidden>
+  <header class="page-header">
+    <div>
+      <h1 id="library-heading">Library</h1>
       <p id="count" class="subtle"></p>
     </div>
     <button type="button" id="import" class="primary">Import EPUBs</button>
@@ -36,8 +75,9 @@
   </section>
 
   <ul id="books" class="books" aria-label="Books"></ul>
+</section>
 </main>
 
-<script type="module" src="library.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

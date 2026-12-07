@@ -10,6 +10,7 @@
     "allow-open-sample-reader",
     "allow-library-snapshot",
     "allow-import-epubs",
-    "allow-open-book"
+    "allow-open-book",
+    "allow-today-summary"
   ]
 }

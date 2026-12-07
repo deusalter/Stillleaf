@@ -4,13 +4,16 @@
 mod library;
 mod reader_launch;
 mod reader_protocol;
+mod today;
+mod tracker;
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use library::{Library, COVER_SCHEME};
 use reader_protocol::{ReaderSession, ReaderSessions, SCHEME};
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tracker::Tracker;
 
 /// Where the shared renderer build lives: bundled beside the app, or the repository's build in development.
 fn reader_shell(app: &AppHandle) -> PathBuf {
@@ -69,6 +72,9 @@ fn open_reader(
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::Destroyed = event {
             handle.state::<ReaderSessions>().remove(&label_id);
+            if let Some(tracker) = handle.try_state::<Arc<Tracker>>() {
+                tracker.close_reader(&label_id);
+            }
         }
     });
     Ok(window)
@@ -88,7 +94,7 @@ fn open_sample_reader(app: AppHandle) -> Result<(), String> {
 /// Opens one of the Library's EPUBs in a new reader window.
 fn open_edition(app: &AppHandle, edition_id: &str) -> Result<(), String> {
     let library = app
-        .try_state::<Library>()
+        .try_state::<Arc<Library>>()
         .ok_or("The library is not open yet.")?;
     let (publication, directory) = library.publication(edition_id)?;
     // A damaged saved state is not a reason to refuse the book: it opens at the start instead.
@@ -103,17 +109,50 @@ fn open_edition(app: &AppHandle, edition_id: &str) -> Result<(), String> {
     let id = new_session_id();
     let prepared = reader_launch::prepare(&publication, &directory, &id, state, page_maps)?;
     let title = publication.title.clone();
+    let spine = publication.spine.clone();
+    let book = library.book(&format!("epub:{edition_id}"));
     let session = ReaderSession {
         token: new_session_id(),
         files: prepared.files,
         payload: Mutex::new(Some(prepared.payload)),
         publication: Some(publication),
     };
-    open_reader(app, id, session, &title).map(|_| ())
+    let window = open_reader(app, id.clone(), session, &title)?;
+    // Reading time is credited only for a book the journal knows, in a reader that is in front.
+    if let (Some(book), Some(tracker), Ok(hwnd)) =
+        (book, app.try_state::<Arc<Tracker>>(), window.hwnd())
+    {
+        tracker.open_reader(&id, hwnd.0 as isize, book, spine);
+    }
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+struct TodaySummary {
+    today: today::Today,
+    tracker: tracker::TrackerStatus,
+}
+
+/// The Today screen: totals, goal and streak in the tracker's calendar zone, plus what is being read now.
+#[tauri::command]
+fn today_summary(
+    library: State<'_, Arc<Library>>,
+    tracker: State<'_, Arc<Tracker>>,
+) -> Result<TodaySummary, String> {
+    let status = tracker.status();
+    let today = library
+        .with_store(|store| {
+            today::today(store, &status.timezone_id, stillleaf_core::SwiftDate::now())
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(TodaySummary {
+        today,
+        tracker: status,
+    })
 }
 
 #[tauri::command]
-fn library_snapshot(library: State<'_, Library>) -> Result<library::Snapshot, String> {
+fn library_snapshot(library: State<'_, Arc<Library>>) -> Result<library::Snapshot, String> {
     library.snapshot()
 }
 
@@ -130,7 +169,7 @@ async fn import_epubs(app: AppHandle) -> Result<Vec<library::ImportResult>, Stri
     else {
         return Ok(vec![]);
     };
-    let library = app.state::<Library>();
+    let library = app.state::<Arc<Library>>();
     Ok(files
         .into_iter()
         .filter_map(|file| file.into_path().ok())
@@ -160,7 +199,7 @@ fn data_root(app: &AppHandle) -> Result<PathBuf, String> {
 async fn reader_event(
     window: WebviewWindow,
     sessions: State<'_, ReaderSessions>,
-    library: State<'_, Library>,
+    library: State<'_, Arc<Library>>,
     token: String,
     event: serde_json::Value,
 ) -> Result<(), String> {
@@ -171,6 +210,9 @@ async fn reader_event(
     let session = sessions.session(id).ok_or("reader session ended")?;
     if session.token != token {
         return Err("untrusted reader event".into());
+    }
+    if let Some(tracker) = window.app_handle().try_state::<Arc<Tracker>>() {
+        tracker.reader_event(id, &event);
     }
     let kind = event.get("type").and_then(|t| t.as_str()).unwrap_or("?");
     #[cfg(debug_assertions)]
@@ -192,7 +234,7 @@ async fn reader_event(
                 .and_then(|t| t.parse::<u32>().ok())
             {
                 let script = format!(
-                    "(async () => {{ for (let i = 0; i < {turns}; i++) {{ await window.StillleafReader.next(); await new Promise(r => setTimeout(r, 400)); }} }})()"
+                    "(async () => {{ await new Promise(r => setTimeout(r, 3000)); for (let i = 0; i < {turns}; i++) {{ await window.StillleafReader.next(); await new Promise(r => setTimeout(r, 1500)); }} }})()"
                 );
                 window.eval(script).map_err(|e| e.to_string())?;
             }
@@ -238,7 +280,7 @@ fn main() {
             ctx.app_handle().state::<ReaderSessions>().respond(&request)
         })
         .register_uri_scheme_protocol(COVER_SCHEME, |ctx, request| {
-            match ctx.app_handle().try_state::<Library>() {
+            match ctx.app_handle().try_state::<Arc<Library>>() {
                 Some(library) => library.respond(&request),
                 None => tauri::http::Response::builder()
                     .status(404)
@@ -250,12 +292,15 @@ fn main() {
             open_sample_reader,
             reader_event,
             library_snapshot,
+            today_summary,
             import_epubs,
             open_book
         ])
         .setup(|app| {
             let root = data_root(app.handle())?;
-            app.manage(Library::open(&root)?);
+            let library = Arc::new(Library::open(&root)?);
+            app.manage(Arc::clone(&library));
+            app.manage(Tracker::start(library)?);
             // Development smoke: open a reader at launch to check the protocol and the event bridge.
             #[cfg(debug_assertions)]
             if std::env::var_os("STILLLEAF_OPEN_SAMPLE_READER").is_some() {
@@ -263,7 +308,7 @@ fn main() {
             }
             #[cfg(debug_assertions)]
             if let Some(path) = std::env::var_os("STILLLEAF_OPEN_EPUB") {
-                let library = app.state::<Library>();
+                let library = app.state::<Arc<Library>>();
                 if let Some(message) = library.import(Path::new(&path)).message {
                     return Err(message.into());
                 }
@@ -273,6 +318,25 @@ fn main() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Stillleaf could not start");
+        // Focus moving between Stillleaf windows (or a reader being minimised) can start or pause reading.
+        .on_window_event(|window, event| {
+            if matches!(
+                event,
+                tauri::WindowEvent::Focused(_) | tauri::WindowEvent::Resized(_)
+            ) {
+                if let Some(tracker) = window.app_handle().try_state::<Arc<Tracker>>() {
+                    tracker.nudge();
+                }
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("Stillleaf could not start")
+        .run(|app, event| {
+            // Close the running session cleanly so its last seconds are saved.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(tracker) = app.try_state::<Arc<Tracker>>() {
+                    tracker.stop();
+                }
+            }
+        });
 }
