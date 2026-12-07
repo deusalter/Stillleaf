@@ -1100,8 +1100,7 @@ impl ReadingStore {
     }
 
     /// Used by the tracking engine so a checkpoint fragment and its recovery marker commit together.
-    #[allow(dead_code)] // The tracking engine is ported separately.
-    pub(crate) fn append_checkpoint(
+    pub fn append_checkpoint(
         &mut self,
         interval: Option<&ReadingInterval>,
         event: &AuditEvent,

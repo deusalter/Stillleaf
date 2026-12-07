@@ -1,0 +1,18 @@
+[package]
+name = "stillleaf-rules"
+description = "Stillleaf's reading rules on Windows: tracking, goals, streaks, statistics and sessions, ported from BooksCore."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+stillleaf-core = { path = "../core" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+jiff.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

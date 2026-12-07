@@ -64,5 +64,13 @@ try {
     $index++
   }
 } finally {
-  if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+  # Close the way a person would, so WebView2 releases its data folder; force only as a last resort,
+  # and then also stop Stillleaf's own WebView2 helpers (never other apps').
+  if (-not $process.HasExited) { [void]$process.CloseMainWindow(); [void]$process.WaitForExit(5000) }
+  if (-not $process.HasExited) {
+    Stop-Process -Id $process.Id -Force
+    Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
+      Where-Object { $_.CommandLine -like "*com.stillleaf.windows*" } |
+      ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  }
 }

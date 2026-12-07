@@ -33,6 +33,8 @@ pub struct ReaderSession {
     /// Proves a reader event came from this window's page; never part of a URL.
     pub token: String,
     pub files: Vec<FileAsset>,
+    /// The renderer input, handed over once the page reports it is available.
+    pub payload: Mutex<Option<String>>,
 }
 
 #[derive(Default)]

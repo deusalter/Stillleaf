@@ -1,9 +1,11 @@
 // No console window behind the app in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod reader_launch;
 mod reader_protocol;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use reader_protocol::{ReaderSession, ReaderSessions, SCHEME};
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -30,14 +32,18 @@ fn bridge_script(token: &str) -> String {
     )
 }
 
+fn new_session_id() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
 fn open_reader(
     app: &AppHandle,
+    id: String,
     session: ReaderSession,
     title: &str,
 ) -> Result<WebviewWindow, String> {
     let sessions = app.state::<ReaderSessions>();
     sessions.load_shell(&reader_shell(app))?;
-    let id = uuid::Uuid::new_v4().simple().to_string();
     let script = bridge_script(&session.token);
     sessions.insert(id.clone(), session);
     let url = format!("{SCHEME}://localhost/{id}/index.html");
@@ -69,10 +75,30 @@ fn open_reader(
 #[tauri::command]
 fn open_sample_reader(app: AppHandle) -> Result<(), String> {
     let session = ReaderSession {
-        token: uuid::Uuid::new_v4().simple().to_string(),
+        token: new_session_id(),
         files: vec![],
+        payload: Mutex::new(None),
     };
-    open_reader(&app, session, "Stillleaf").map(|_| ())
+    open_reader(&app, new_session_id(), session, "Stillleaf").map(|_| ())
+}
+
+/// Imports an EPUB into the managed library (or finds it already there) and opens it.
+fn open_book(app: &AppHandle, source: &Path) -> Result<(), String> {
+    let library = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("Publications");
+    let outcome = stillleaf_epub::import_epub(source, &library).map_err(|e| e.to_string())?;
+    let id = new_session_id();
+    let prepared =
+        reader_launch::prepare(&outcome.publication, &outcome.directory, &id, None, None)?;
+    let session = ReaderSession {
+        token: new_session_id(),
+        files: prepared.files,
+        payload: Mutex::new(Some(prepared.payload)),
+    };
+    open_reader(app, id, session, &outcome.publication.title).map(|_| ())
 }
 
 #[tauri::command]
@@ -93,12 +119,32 @@ fn reader_event(
     let kind = event.get("type").and_then(|t| t.as_str()).unwrap_or("?");
     #[cfg(debug_assertions)]
     eprintln!("reader {id}: {kind}");
-    let _ = kind;
+    match kind {
+        // The renderer's API is ready: hand it the book once.
+        "available" => {
+            if let Some(payload) = session.payload.lock().unwrap().take() {
+                window
+                    .eval(format!("window.StillleafReader.open({payload})"))
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        // The in-page Library button, after the renderer has finished its own close work.
+        "close-request" => window.close().map_err(|e| e.to_string())?,
+        _ => {}
+    }
     Ok(())
 }
 
 fn main() {
     tauri::Builder::default()
+        // One Stillleaf per user: a second launch (an .epub opened from Explorer, a second Start-menu click)
+        // brings the running Library forward instead of fighting over the WebView2 data folder.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(library) = app.get_webview_window("library") {
+                let _ = library.unminimize();
+                let _ = library.set_focus();
+            }
+        }))
         .manage(ReaderSessions::default())
         .register_uri_scheme_protocol(SCHEME, |ctx, request| {
             ctx.app_handle().state::<ReaderSessions>().respond(&request)
@@ -109,6 +155,10 @@ fn main() {
             #[cfg(debug_assertions)]
             if std::env::var_os("STILLLEAF_OPEN_SAMPLE_READER").is_some() {
                 open_sample_reader(app.handle().clone())?;
+            }
+            #[cfg(debug_assertions)]
+            if let Some(path) = std::env::var_os("STILLLEAF_OPEN_EPUB") {
+                open_book(app.handle(), Path::new(&path))?;
             }
             let _ = app;
             Ok(())
