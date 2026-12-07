@@ -499,3 +499,14 @@ button:disabled { opacity: 0.55; cursor: progress; }
 @media (prefers-reduced-motion: reduce) {
   .atlas[aria-busy="true"] { opacity: 1; }
 }
+
+/* Windows contrast themes replace colours; keep progress and selection visible with system colours. */
+@media (forced-colors: active) {
+  .ring-track { stroke: GrayText; }
+  .ring-fill { stroke: Highlight; }
+  .week .dot { border-color: CanvasText; background: Canvas; }
+  .week .reached .dot { background: Highlight; border-color: Highlight; }
+  nav button[aria-current="page"] { outline: 2px solid Highlight; }
+  .card, .cover, .jacket { border: 1px solid CanvasText; }
+  .primary { border: 1px solid ButtonText; }
+}

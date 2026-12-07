@@ -428,6 +428,28 @@ fn main() {
                     tracker.nudge();
                 }
             }
+            // EPUBs dropped on the Library are imported (never opened or credited); the page then refreshes.
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                if window.label() == "library" {
+                    let app = window.app_handle().clone();
+                    let paths = paths.clone();
+                    std::thread::spawn(move || {
+                        let Some(library) = app.try_state::<Arc<Library>>() else { return };
+                        let results: Vec<library::ImportResult> = paths
+                            .iter()
+                            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("epub")))
+                            .map(|p| library.import(p))
+                            .collect();
+                        if let (Some(window), Ok(json)) =
+                            (app.get_webview_window("library"), serde_json::to_string(&results))
+                        {
+                            let _ = window.eval(format!(
+                                "window.dispatchEvent(new CustomEvent('stillleaf-imported', {{ detail: {json} }}))"
+                            ));
+                        }
+                    });
+                }
+            }
             // Returning to the Library syncs, at most once a minute, as the Mac does on reactivation.
             if let tauri::WindowEvent::Focused(true) = event {
                 let app = window.app_handle();

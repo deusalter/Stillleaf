@@ -80,19 +80,22 @@ async function openBook(book) {
   }
 }
 
+async function reportImports(results) {
+  if (!results.length) return;
+  const added = results.filter((r) => r.imported && !r.duplicate).length;
+  const already = results.filter((r) => r.duplicate).length;
+  const failed = results.filter((r) => !r.imported);
+  const parts = [];
+  if (added) parts.push(added === 1 ? "Added 1 book." : `Added ${added} books.`);
+  if (already) parts.push(already === 1 ? "1 was already here." : `${already} were already here.`);
+  for (const item of failed) parts.push(`${item.file}: ${item.message}`);
+  showStatus(parts.join(" "));
+  await refresh();
+}
+
 async function importBooks() {
   try {
-    const results = await invoke("import_epubs");
-    if (!results.length) return;
-    const added = results.filter((r) => r.imported && !r.duplicate).length;
-    const already = results.filter((r) => r.duplicate).length;
-    const failed = results.filter((r) => !r.imported);
-    const parts = [];
-    if (added) parts.push(added === 1 ? "Added 1 book." : `Added ${added} books.`);
-    if (already) parts.push(already === 1 ? "1 was already here." : `${already} were already here.`);
-    for (const item of failed) parts.push(`${item.file}: ${item.message}`);
-    showStatus(parts.join(" "));
-    await refresh();
+    await reportImports(await invoke("import_epubs"));
   } catch (error) {
     showStatus(`Import failed: ${error}`);
   }
@@ -101,4 +104,10 @@ async function importBooks() {
 $("import").addEventListener("click", importBooks);
 $("import-empty").addEventListener("click", importBooks);
 window.addEventListener("focus", refresh);
+// EPUBs dropped on the window are imported by the app, which then reports here.
+window.addEventListener("stillleaf-imported", (event) => {
+  const results = Array.isArray(event.detail) ? event.detail : [];
+  if (results.length) reportImports(results).catch(() => {});
+  else showStatus("Drop EPUB files to add them to your Library.");
+});
 refresh();
