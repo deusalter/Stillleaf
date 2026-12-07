@@ -267,8 +267,8 @@ struct BookLibraryCard: View {
                             .font(.callout.weight(.semibold)).foregroundStyle(ReadingPalette.accent)
                             .lineLimit(1)
                         if let rating {
-                            Label(rating.formatted(.number.precision(.fractionLength(0...2))), systemImage: "star.fill")
-                                .font(.caption.weight(.medium)).foregroundStyle(ReadingPalette.accent)
+                            // Stars, as Book details shows them: "★ 0" read as one star scored zero.
+                            RatingStars(rating: rating, size: 10)
                         }
                     }.padding(.top, 2)
                     if let fraction = progressFraction {

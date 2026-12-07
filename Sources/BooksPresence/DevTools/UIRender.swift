@@ -219,8 +219,10 @@ func renderUIPreviews(to destination: URL) throws {
                 BookFormatMenu(model: model, book: book)
                 AudiobookSection(model: model, book: book, player: model.audiobookPlayer)
             }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .padding(24).background(ReadingPalette.canvas).foregroundStyle(ReadingPalette.ink)
+                .padding(24)
+                // Fill the capture, so no unpainted band shows above or below the content.
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(ReadingPalette.canvas).foregroundStyle(ReadingPalette.ink)
                 .tint(ReadingPalette.accent).buttonStyle(ReadingButtonStyle()))))
         }
         previews.append(("audio-log", AnyView(AudiobookLogView(model: model))))

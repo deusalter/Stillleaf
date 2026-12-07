@@ -138,6 +138,14 @@ private struct FractionalStar: View, Animatable {
             .resizable()
             .scaledToFit()
             .foregroundStyle(ReadingPalette.track)
+            // The track alone all but vanished on light paper; an outline keeps empty stars legible.
+            // The accent fill above shares the silhouette and covers it where the star is filled.
+            .overlay {
+                Image(systemName: "star")
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(ReadingPalette.secondaryInk.opacity(0.55))
+            }
             .overlay(alignment: .leading) {
                 Image(systemName: "star.fill")
                     .resizable()

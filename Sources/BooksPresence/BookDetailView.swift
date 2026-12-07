@@ -197,12 +197,17 @@ struct BookDetailView: View {
                     .padding(.top, 16)
                     .transition(FinishMoment.promptTransition)
                 } else {
-                    heroActions.padding(.top, 18)
+                    // The actions sit on the cover's bottom edge rather than leaving a gap beside it.
+                    Spacer(minLength: 18)
+                    heroActions
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: Self.heroCoverHeight, alignment: .topLeading)
         }
     }
+
+    /// `BookCoverView.Size.hero`'s height; the title column is at least this tall.
+    private static let heroCoverHeight: CGFloat = 198
 
     /// Format, finish and rating on one quiet line under the author.
     private var heroStatus: some View {
@@ -302,7 +307,9 @@ struct BookDetailView: View {
                     }
                     if !isAudiobook {
                         statDivider
-                        StatLine(value: ReadingFormat.pagesPerMinute(model.pagesPerMinute(forBookID: currentBook.id)) ?? "Building pace", label: "Pace")
+                        // A phrase in the numeral's place read as a figure; the label says it instead.
+                        let pace = ReadingFormat.pagesPerMinute(model.pagesPerMinute(forBookID: currentBook.id))
+                        StatLine(value: pace ?? "–", label: pace == nil ? "Pace · still measuring" : "Pace")
                     }
                 }
                 if facts.manualPages > 0 {
@@ -548,34 +555,51 @@ private struct BookDetailSessionGroup: View {
     let isAudiobook: Bool
     let editSession: (ReadingInterval) -> Void
     let delete: (String) -> Void
+    @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    // A row-wide button rather than a DisclosureGroup: the native disclosure inset its label, so
+    // the page counts stopped short of the right edge every other control in the sheet keeps.
     var body: some View {
-        DisclosureGroup {
-            LazyVStack(spacing: 0) {
-                ForEach(group.intervals) { interval in
-                    BookDetailSessionFragment(
-                        interval: interval,
-                        editSession: { editSession(interval) },
-                        delete: { delete(interval.sessionID) }
-                    )
-                    if interval.id != (group.intervals.last?.id ?? "") { Hairline() }
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(reduceMotion ? nil : ReadingMotion.selection) { expanded.toggle() } } label: {
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(ReadingPalette.secondaryInk)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .frame(width: 12)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(ReadingFormat.date(group.start)).font(.callout.weight(.medium)).foregroundStyle(ReadingPalette.ink)
+                        Text(group.creditedSeconds == 0 && pages > 0 ? "Pages added manually" : "Credited \(ReadingFormat.duration(group.creditedSeconds))")
+                            .font(.caption).monospacedDigit().foregroundStyle(ReadingPalette.secondaryInk)
+                    }
+                    Spacer(minLength: 12)
+                    Text(audio.map { "\($0.fraction.formatted(.percent.precision(.fractionLength(0...1)))) · \($0.description)" } ?? (isAudiobook ? "Listening" : ReadingFormat.observedPages(pages)))
+                        .font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(ReadingPalette.accent)
                 }
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
             }
-            .padding(.leading, 4)
-            .padding(.bottom, 6)
-            .buttonStyle(ReadingButtonStyle())
-        } label: {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(ReadingFormat.date(group.start)).font(.callout.weight(.medium)).foregroundStyle(ReadingPalette.ink)
-                    Text(group.creditedSeconds == 0 && pages > 0 ? "Pages added manually" : "Credited \(ReadingFormat.duration(group.creditedSeconds))")
-                        .font(.caption).monospacedDigit().foregroundStyle(ReadingPalette.secondaryInk)
+            .buttonStyle(.plain)
+            .accessibilityHint(expanded ? "Hide this session's parts" : "Show this session's parts")
+            if expanded {
+                LazyVStack(spacing: 0) {
+                    ForEach(group.intervals) { interval in
+                        BookDetailSessionFragment(
+                            interval: interval,
+                            editSession: { editSession(interval) },
+                            delete: { delete(interval.sessionID) }
+                        )
+                        if interval.id != (group.intervals.last?.id ?? "") { Hairline() }
+                    }
                 }
-                Spacer()
-                Text(audio.map { "\($0.fraction.formatted(.percent.precision(.fractionLength(0...1)))) · \($0.description)" } ?? (isAudiobook ? "Listening" : ReadingFormat.observedPages(pages)))
-                    .font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(ReadingPalette.accent)
+                // Under the date, past the chevron.
+                .padding(.leading, 22)
+                .padding(.bottom, 6)
+                .buttonStyle(ReadingButtonStyle())
+                .transition(.opacity)
             }
-            .padding(.vertical, 10)
         }
     }
 }
