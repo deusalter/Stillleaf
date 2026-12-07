@@ -39,7 +39,13 @@ test("portable state transfer preserves data, previews conflicts and refuses sta
   }
   await fs.writeFile(file, " ".repeat(2 * 1024 * 1024 + 1));
   await assert.rejects(previewImport(root, id, publication, file), /size limit/);
-  const linked = path.join(temp, "linked.json"); await fs.symlink(file, linked);
-  await assert.rejects(previewImport(root, id, publication, linked), /regular/);
+  const linked = path.join(temp, "linked.json");
+  // Windows refuses unprivileged symlinks unless Developer Mode is on; the check then cannot be staged.
+  let symlinked = true;
+  try { await fs.symlink(file, linked); } catch (error) {
+    if (process.platform !== "win32" || error.code !== "EPERM") throw error;
+    symlinked = false; t.diagnostic("symlink check skipped: Windows symlinks need Developer Mode");
+  }
+  if (symlinked) await assert.rejects(previewImport(root, id, publication, linked), /regular/);
   assert.deepEqual((await loadReaderState(root, id, publication)).state.annotations, state.annotations);
 });
