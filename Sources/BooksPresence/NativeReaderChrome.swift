@@ -1,6 +1,5 @@
 import AppKit
 import Darwin
-import os
 import SwiftUI
 
 /// Owns UI commands independently of the native tracking foreground gate.
@@ -197,7 +196,7 @@ import SwiftUI
         guard active, !closing, !dialogOpen, let window else { return }
         if appearance.isShown { appearance.close(); return }
         // The click that closed the panel by landing on its own button must not reopen it.
-        if appearance.consumeReopenSuppression() { ReaderPopup.log.notice("appearance: click swallowed after closing"); return }
+        if appearance.consumeReopenSuppression() { ReaderPopup.note("appearance: click swallowed after closing"); return }
         closePanels(except: appearance)
         appearance.apply(model.panelPalette)
         appearance.show(over: window, below: anchorRect("appearance"))
@@ -208,7 +207,7 @@ import SwiftUI
         guard canAcceptCommands, let window, send != nil else { return }
         if library.isShown, panels.tab == tab { library.close(); return }
         library.setHeight(tab == .notes ? ReaderPanelMetrics.searchHeight : ReaderPanelMetrics.listHeight)
-        if library.consumeReopenSuppression() { ReaderPopup.log.notice("library: click swallowed after closing"); return }
+        if library.consumeReopenSuppression() { ReaderPopup.note("library: click swallowed after closing"); return }
         closePanels(except: library)
         panels.error = nil
         panels.tab = tab
@@ -221,7 +220,7 @@ import SwiftUI
     func openSearch(keepingResults: Bool = false) {
         guard canAcceptCommands, let window, send != nil else { return }
         if searchPopup.isShown { searchPopup.close(); return }
-        if searchPopup.consumeReopenSuppression() { ReaderPopup.log.notice("search: click swallowed after closing"); return }
+        if searchPopup.consumeReopenSuppression() { ReaderPopup.note("search: click swallowed after closing"); return }
         closePanels(except: searchPopup)
         panels.error = nil
         if !keepingResults { panels.resetSearch() }
@@ -426,7 +425,7 @@ import SwiftUI
     @objc private func invokeMenu(_ sender: NSMenuItem) { invoke(sender.representedObject as? String ?? "") }
     private func invoke(_ name: String) {
         let control = "control \(name) appActive=\(NSApp.isActive) readerKey=\(window?.isKeyWindow ?? false)"
-        ReaderPopup.log.notice("\(control, privacy: .public)")
+        ReaderPopup.note(control)
         // A toggle reflects acknowledged reader state rather than an optimistic click.
         buttons["bookmark"]?.state = bookmarked ? .on : .off
         switch name {

@@ -1,5 +1,4 @@
 import AppKit
-import os
 import SwiftUI
 
 // The reader's panels share one visual language. In the native reader, Appearance, Contents,
@@ -400,15 +399,12 @@ struct ReaderToggleRow: View {
 
     override init() {
         panel = ReaderPopupPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        var glass: NSView?
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            let view = NSGlassEffectView()
-            view.style = .regular
-            view.cornerRadius = ReaderPanelMetrics.radius
-            glass = view
+        // Looked up at run time rather than named, so a build from an SDK older than macOS 26 (such as
+        // Command Line Tools only) still gets the glass on macOS 26, instead of silently falling back to solid.
+        let glass = (NSClassFromString("NSGlassEffectView") as? NSObject.Type)?.init() as? NSView
+        if let glass, glass.responds(to: NSSelectorFromString("setCornerRadius:")) {
+            glass.setValue(ReaderPanelMetrics.radius, forKey: "cornerRadius")
         }
-        #endif
         self.glass = glass
         super.init()
         panel.isReleasedWhenClosed = false
@@ -469,13 +465,11 @@ struct ReaderToggleRow: View {
     func apply(_ palette: ReaderPanelPalette) {
         let appearance = NSAppearance(named: palette.dark ? .darkAqua : .aqua)
         if panel.appearance?.name != appearance?.name { panel.appearance = appearance }
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *), let glass = glass as? NSGlassEffectView {
-            // Enough of the theme that the panel belongs to the page, little enough that it still reads as glass.
+        // Enough of the theme that the panel belongs to the page, little enough that it still reads as glass.
+        if let glass, glass.responds(to: NSSelectorFromString("setTintColor:")) {
             let tint = palette.nsPanel.withAlphaComponent(palette.dark ? 0.55 : 0.5)
-            if glass.tintColor != tint { glass.tintColor = tint }
+            if glass.value(forKey: "tintColor") as? NSColor != tint { glass.setValue(tint, forKey: "tintColor") }
         }
-        #endif
     }
 
     /// Opens under `anchor` (a toolbar button, in screen coordinates) when given, otherwise at the window's top right.
@@ -501,19 +495,20 @@ struct ReaderToggleRow: View {
         panel.invalidateShadow()
         installMonitors()
         let opened = "open \(panel.title) #\(session) appActive=\(NSApp.isActive) ownerKey=\(owner.isKeyWindow) panelKey=\(panel.isKeyWindow)"
-        Self.log.notice("\(opened, privacy: .public)")
+        Self.note(opened)
         didShow?(); didChange?()
     }
 
-    /// Why panels open and close, in the unified log: `log show --last 10m --info --predicate 'subsystem == "com.bookspresence.app" && category == "reader-panels"'`.
-    static let log = Logger(subsystem: "com.bookspresence.app", category: "reader-panels")
+    /// Why panels open and close, in the unified log:
+    /// `/usr/bin/log show --last 10m --predicate 'process == "BooksPresence" && eventMessage CONTAINS "[reader-panels]"'`.
+    static func note(_ message: String) { NSLog("[reader-panels] %@", message) }
 
     /// `reason` names an event the panel watches; otherwise the caller is recorded.
     func close(_ reason: String? = nil, file: StaticString = #fileID, line: UInt = #line) {
         guard isShown else { return }
         let why = reason ?? "\(file):\(line)"
         let closed = "close \(panel.title) #\(session) after \(String(format: "%.2f", Date().timeIntervalSince(shownAt)))s: \(why)"
-        Self.log.notice("\(closed, privacy: .public)")
+        Self.note(closed)
         removeMonitors()
         let wasKey = panel.isKeyWindow
         owner?.removeChildWindow(panel)
@@ -549,9 +544,18 @@ struct ReaderToggleRow: View {
             let why = "click in another app (frontmost \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?")) type=\(event.type.rawValue)"
             Task { @MainActor [weak self] in self?.close(why) }
         }
+        // Close when the person moves to another app, but not on a blip. On macOS 26 the system brings the app
+        // forward again a moment after a panel takes key, and the app is inactive for about 25 ms on the way:
+        // closing on the notification itself shut the panel right after it opened. So wait, then look again.
         resignObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
-            Task { @MainActor [weak self] in self?.close("app resigned active (frontmost \(app))") }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let opening = session
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                guard isShown, session == opening else { return }
+                if NSApp.isActive { Self.note("kept \(panel.title) #\(session): app was inactive only briefly"); return }
+                close("app resigned active (frontmost \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"))")
+            }
         }
     }
 
