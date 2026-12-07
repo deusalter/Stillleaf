@@ -437,19 +437,15 @@ struct ReaderToggleRow: View {
         self.size = size
         let host = NSHostingView(rootView: root.environment(\.readerPanelOnGlass, onGlass))
         host.autoresizingMask = [.width, .height]
+        // The panel sets its own size (`show`, `setHeight`). Left to itself the hosting view pushes its
+        // content's ideal size onto the window, which grew Search and Notes past their heights and cut off the title.
+        host.sizingOptions = []
         panel.setContentSize(size)
         container.frame = NSRect(origin: .zero, size: size)
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *), let glass = glass as? NSGlassEffectView {
-            glass.frame = container.bounds
-            glass.contentView = host
-            host.frame = glass.bounds
-            return
-        }
-        #endif
-        container.subviews.filter { $0 !== effect }.forEach { $0.removeFromSuperview() }
+        // The glass or blur is a background sibling, not the content's parent, so the content keeps the panel's frame.
+        container.subviews.filter { $0 !== effect && $0 !== glass }.forEach { $0.removeFromSuperview() }
         container.addSubview(host)
-        effect.frame = container.bounds; host.frame = container.bounds
+        glass?.frame = container.bounds; effect.frame = container.bounds; host.frame = container.bounds
     }
 
     /// Changes the panel's height, keeping its top edge where it is.
