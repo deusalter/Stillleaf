@@ -145,7 +145,6 @@ nav button[aria-current="page"] .nav-icon { stroke: var(--moss); stroke-width: 1
   transition: translate 260ms var(--ease);
 }
 .nav-indicator.still { transition: none; }
-.local-note { margin-top: auto; padding: 0 10px; color: var(--ink-2); font-size: 12px; }
 
 main { position: relative; z-index: 1; overflow-y: auto; padding: 44px 40px 48px; }
 .page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
@@ -239,7 +238,6 @@ h1 { margin: 0; font: 600 30px/1.2 var(--display); }
   nav { grid-auto-flow: column; }
   nav button span { display: none; }
   .nav-indicator { display: none; }
-  .local-note { display: none; }
   body { padding-top: var(--titlebar); }
   .layer, #garden { top: calc(var(--titlebar) + 60px); }
   #garden { height: calc(100% - var(--titlebar) - 60px); }
