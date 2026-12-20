@@ -32,3 +32,15 @@ window.addEventListener("blur", setActive);
 window.addEventListener("resize", updateMaximized);
 setActive();
 updateMaximized();
+
+// The window starts hidden so it never flashes white; show it once the page has painted. A sign-in
+// start has already shown it minimised (main.rs), and showing it again would bring it up.
+requestAnimationFrame(() => requestAnimationFrame(async () => {
+  try {
+    if (!(await invoke("plugin:window|is_minimized", { label: "library" }))) {
+      await invoke("plugin:window|show", { label: "library" });
+    }
+  } catch {
+    // Outside the app there is no window to show.
+  }
+}));

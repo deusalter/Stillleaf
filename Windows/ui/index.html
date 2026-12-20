@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<div class="layer" aria-hidden="true"></div>
+<div class="layer" aria-hidden="true"><canvas id="garden"></canvas></div>
 <!-- One unified window, as on the Mac: no system title bar strip. This band drags and double-click
      maximises the window; the caption buttons sit on the page. -->
 <header class="titlebar" data-tauri-drag-region>
@@ -17,7 +17,6 @@
     <button type="button" class="caption close" data-caption="close" tabindex="-1" aria-label="Close" title="Close"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9"/></svg></button>
   </div>
 </header>
-<canvas id="garden" aria-hidden="true"></canvas>
 <aside class="sidebar">
   <div class="brand">
     <span class="brand-mark"><svg class="pageleaf" viewBox="0 0 100 100" aria-hidden="true"><path d="M47 78C22 77 12 59 17 25C33 27 45 40 47 59ZM54 78C53 48 64 24 86 14C91 45 81 68 54 78Z"/></svg></span>

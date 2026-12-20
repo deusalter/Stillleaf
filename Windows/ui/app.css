@@ -77,13 +77,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 
 /* The content layer and the garden behind the page. Both stay put while the page scrolls. */
-.layer, #garden { position: fixed; top: 0; right: 0; bottom: 0; left: var(--sidebar-width); }
 .layer {
+  position: fixed; top: 0; right: 0; bottom: 0; left: var(--sidebar-width);
+  overflow: hidden;
   background: var(--layer);
   border-top-left-radius: 10px;
   box-shadow: inset 1px 1px 0 var(--layer-edge);
 }
-#garden { width: calc(100% - var(--sidebar-width)); height: 100%; pointer-events: none; transition: translate 600ms var(--ease); }
+#garden { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: translate 600ms var(--ease); }
 
 /* The title bar band: no strip of its own, just a place to drag the window and the caption buttons. */
 .titlebar { position: fixed; top: 0; left: 0; right: 0; height: var(--titlebar); z-index: 10; display: flex; justify-content: flex-end; }
@@ -146,7 +147,8 @@ nav button[aria-current="page"] .nav-icon { stroke: var(--moss); stroke-width: 1
 }
 .nav-indicator.still { transition: none; }
 
-main { position: relative; z-index: 1; overflow-y: auto; padding: 44px 40px 48px; }
+/* The page scrolls below the title bar band, so the caption buttons never sit on its scroll bar or its text. */
+main { position: relative; z-index: 1; overflow-y: auto; margin-top: var(--titlebar); padding: 4px 40px 48px; }
 .page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
 h1 { margin: 0; font: 600 30px/1.2 var(--display); }
 .subtle { margin: 4px 0 0; color: var(--ink-2); }
@@ -239,8 +241,9 @@ h1 { margin: 0; font: 600 30px/1.2 var(--display); }
   nav button span { display: none; }
   .nav-indicator { display: none; }
   body { padding-top: var(--titlebar); }
-  .layer, #garden { top: calc(var(--titlebar) + 60px); }
-  #garden { height: calc(100% - var(--titlebar) - 60px); }
+  .layer { top: calc(var(--titlebar) + 60px); }
+  nav .nav-settings { margin-top: 0; }
+  main { margin-top: 0; }
   main { padding: 24px 16px; }
 }
 
