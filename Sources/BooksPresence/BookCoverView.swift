@@ -26,8 +26,10 @@ struct BookCoverView: View {
     private var sharedPlaceholder: Bool { size == .compact || size == .menu || size == .timeline }
 
     var body: some View {
+        // A lazy grid rebuilds covers as they scroll back in; a cached thumbnail shows at once.
+        let image = thumbnail ?? book?.coverPath.flatMap { CoverThumbnails.shared.cached(at: $0) }
         Group {
-            if let image = thumbnail {
+            if let image {
                 Image(nsImage: image).resizable().scaledToFill()
             } else if sharedPlaceholder {
                 Image(nsImage: CoverPlaceholder.image(size: dimensions))

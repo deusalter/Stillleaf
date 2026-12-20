@@ -2,6 +2,47 @@ import AppKit
 import SwiftUI
 import BooksCore
 
+/// What Book details derives from the journal's history, built once per history refresh.
+/// Reading these as computed properties walked every reading interval (and, for listening time,
+/// every progress observation per interval) several times per redraw, which made the sheet slow
+/// to open and to scroll.
+struct BookDetailFacts {
+    /// This book and every edition linked to it.
+    let relatedIDs: Set<String>
+    let credited: Double
+    let listeningCredited: Double
+    let manualPages: Int
+    /// "bookID|sessionID" for sessions that recorded an audiobook position.
+    private let listeningKeys: Set<String>
+
+    @MainActor init(model: AppModel, bookID: String) {
+        let resolver = BookMergeResolver(merges: model.merges)
+        let related = Set(model.books.filter { resolver.resolvedID(for: $0.id) == bookID }.map(\.id))
+        relatedIDs = related
+        var keys = Set<String>()
+        for observation in model.progress where observation.audio != nil && related.contains(observation.bookID) {
+            if let session = observation.sessionID { keys.insert(Self.key(observation.bookID, session)) }
+        }
+        listeningKeys = keys
+        var credited = 0.0, listening = 0.0
+        for interval in model.displayIntervals where related.contains(interval.bookID) && interval.disposition == .credited {
+            credited += interval.duration
+            if Self.isListening(interval, keys: keys) { listening += interval.duration }
+        }
+        self.credited = credited
+        listeningCredited = listening
+        manualPages = model.manualPages(forBookID: bookID)
+    }
+
+    /// The same test as `AppModel.isListening`, from a set instead of a scan of all progress.
+    func isListening(_ interval: ReadingInterval) -> Bool { Self.isListening(interval, keys: listeningKeys) }
+
+    private static func isListening(_ interval: ReadingInterval, keys: Set<String>) -> Bool {
+        interval.mode == .listening || interval.audioSessionID != nil || keys.contains(key(interval.bookID, interval.sessionID))
+    }
+    private static func key(_ bookID: String, _ sessionID: String) -> String { bookID + "|" + sessionID }
+}
+
 @MainActor
 struct BookDetailView: View {
     @ObservedObject var model: AppModel
@@ -18,62 +59,56 @@ struct BookDetailView: View {
     @State private var mergePresented = false
     @State private var showAllSessions = false
     @State private var publicCoverURLDraft = ""
+    @State private var editingPublicCover = false
     @State private var editingDates = false
+    /// Drives the opening: sections rise into place one after another as the sheet arrives.
+    @State private var appeared = false
+    private struct FactsKey: Equatable { var revision: Int; var bookID: String }
+    @State private var factsMemo = ViewMemo<FactsKey, BookDetailFacts>()
 
-    private var resolver: BookMergeResolver { BookMergeResolver(merges: model.merges) }
+    private var motionReduced: Bool { previewReduceMotion ?? reduceMotion }
     private var currentBook: BookRecord { model.books.first(where: { $0.id == book.id }) ?? book }
-    private var relatedBookIDs: Set<String> {
-        Set(model.books.filter { resolver.resolvedID(for: $0.id) == book.id }.map(\.id))
-    }
-    private var sessions: [ReadingInterval] {
-        model.displayIntervals.filter { relatedBookIDs.contains($0.bookID) }.sorted { $0.start > $1.start }
-    }
-    private var sessionGroups: [ReadingSessionGroup] {
-        model.visibleReadingSessions.filter { relatedBookIDs.contains($0.bookID) }.sorted { $0.start > $1.start }
-    }
-    private var observations: [ProgressObservation] {
-        model.progress.filter { relatedBookIDs.contains($0.bookID) }.sorted { $0.observedAt > $1.observedAt }
-    }
-    private var credited: Double { sessions.filter { $0.disposition == .credited }.reduce(0) { $0 + $1.duration } }
-    private var listeningCredited: Double {
-        sessions.filter { $0.disposition == .credited && model.isListening($0) }.reduce(0) { $0 + $1.duration }
-    }
-    private var observedPages: Int { model.pages(forBookID: currentBook.id) }
-    private var pagesPerMinute: Double? { model.pagesPerMinute(forBookID: currentBook.id) }
+    private var isAudiobook: Bool { currentBook.resolvedFormat == .audiobook }
     private var latestReliableProgress: ProgressObservation? { model.libraryProgressObservations[currentBook.id] }
     private var finishedEntry: FinishedBookEntry? { model.finishedBooks.first { $0.id == currentBook.id } }
-    private var ratingText: String? {
-        model.rating(for: currentBook.id).map { "\($0.formatted(.number.precision(.fractionLength(0...2)))) / 5" }
-    }
 
     var body: some View {
-        VStack(spacing: 0) {
+        let facts = factsMemo.value(for: FactsKey(revision: model.historyRevision, bookID: book.id)) {
+            BookDetailFacts(model: model, bookID: book.id)
+        }
+        let groups = model.visibleReadingSessions.filter { facts.relatedIDs.contains($0.bookID) }.sorted { $0.start > $1.start }
+        return VStack(spacing: 0) {
             toolbar
-            Divider()
+            Hairline()
             ScrollView {
-                // The sheet is the surface; its sections are told apart by spacing and type.
-                VStack(alignment: .leading, spacing: 32) {
-                    hero
-                    AudiobookSection(model: model, book: currentBook, player: model.audiobookPlayer)
-                    readingSummary
+                // The sheet is the surface; sections are told apart by spacing, type and hairlines.
+                VStack(alignment: .leading, spacing: 30) {
+                    hero.entrance(0, appeared, motionReduced)
+                    if isAudiobook {
+                        AudiobookSection(model: model, book: currentBook, player: model.audiobookPlayer)
+                            .entrance(1, appeared, motionReduced)
+                    }
+                    readingSummary(facts).entrance(1, appeared, motionReduced)
                     // While the finish question is open it is the one place to rate and review.
                     if completionEntry == nil {
-                        BookRatingSection(model: model, bookID: currentBook.id)
-                            .viewProbe("detail-rating-section")
-                            .transition(FinishMoment.promptTransition)
-                        BookReviewSection(model: model, bookID: currentBook.id)
-                            .transition(FinishMoment.promptTransition)
+                        VStack(alignment: .leading, spacing: 30) {
+                            BookRatingSection(model: model, bookID: currentBook.id)
+                                .viewProbe("detail-rating-section")
+                            BookReviewSection(model: model, bookID: currentBook.id)
+                        }
+                        .entrance(2, appeared, motionReduced)
+                        .transition(FinishMoment.promptTransition)
                     }
-                    sessionHistory
-                    privacyControls
-                    DisclosureGroup("Cover art & sharing details") { artworkControls.padding(.top, 8) }
-                        .font(.callout).padding(.horizontal, 4)
-                    advancedSection
+                    Hairline()
+                    sessionHistory(groups, facts: facts).entrance(3, appeared, motionReduced)
+                    Hairline()
+                    bookSettings.entrance(3, appeared, motionReduced)
                     footerActions
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
-                .animation((previewReduceMotion ?? reduceMotion) ? nil : FinishMoment.arrive, value: completionEntry?.id)
+                .padding(.horizontal, 32)
+                .padding(.top, 26)
+                .padding(.bottom, 28)
+                .animation(motionReduced ? nil : FinishMoment.arrive, value: completionEntry?.id)
             }
         }
         .frame(width: 760, height: 720)
@@ -82,6 +117,7 @@ struct BookDetailView: View {
         .tint(ReadingPalette.accent)
         .foregroundStyle(ReadingPalette.ink)
         .buttonStyle(ReadingButtonStyle())
+        .onAppear { appeared = true }
         .sheet(item: $editingInterval) { ReadingSessionEditor(model: model, interval: $0) }
         .sheet(isPresented: $mergePresented) { MergeBooksView(model: model, source: currentBook) }
         .sheet(isPresented: $editingDates) {
@@ -115,22 +151,23 @@ struct BookDetailView: View {
         }
     }
 
+    // MARK: - Header and hero
+
     private var toolbar: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Book details").font(ReadingType.bookTitle(19))
-            }
+            Text("Book details").font(ReadingType.sectionTitle).foregroundStyle(ReadingPalette.secondaryInk)
+                .accessibilityAddTraits(.isHeader)
             Spacer()
             Button("Done") { dismiss() }
                 .keyboardShortcut(.cancelAction)
-                .buttonStyle(ReadingButtonStyle())
+                .controlSize(.small)
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 32)
+        .padding(.vertical, 12)
     }
 
     private var hero: some View {
-        HStack(alignment: .top, spacing: 24) {
+        HStack(alignment: .top, spacing: 28) {
             ZStack(alignment: .topTrailing) {
                 BookCoverView(book: currentBook, size: .hero)
                 if let entry = completionEntry {
@@ -139,46 +176,110 @@ struct BookDetailView: View {
                         .transition(.opacity)
                 }
             }
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text(currentBook.title)
-                    .font(ReadingType.bookTitle(30))
+                    .font(ReadingType.bookTitle(28))
                     .foregroundStyle(ReadingPalette.ink)
+                    .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(currentBook.author?.isEmpty == false ? currentBook.author! : "Author unavailable")
-                    .font(.callout)
+                    .font(.title3)
                     .foregroundStyle(ReadingPalette.secondaryInk)
-                if let finishedEntry {
-                    HStack(spacing: 10) {
-                        Label(finishedEntry.finishedAt.map { "Finished \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "Marked finished", systemImage: "checkmark.seal.fill")
-                            .font(.caption)
-                            .foregroundStyle(ReadingPalette.accent)
-                        Button("Edit reading dates") { editingDates = true }
-                            .controlSize(.small)
-                            .accessibilityHint("Change when you started and finished this book")
-                    }.padding(.top, 4)
-                }
-                if finishedEntry == nil {
-                    Button { markFinished() } label: { Label("Mark as finished", systemImage: "checkmark.circle") }
-                        .controlSize(.small).buttonStyle(ReadingButtonStyle(emphasis: .primary))
-                        .viewProbe("mark-finished")
-                }
+                    .lineLimit(1)
+                    .padding(.top, 6)
+                heroStatus.padding(.top, 14)
+                heroProgress
                 if let entry = completionEntry {
                     VStack(alignment: .leading, spacing: 8) {
                         FinishedBookRating(model: model, entry: entry, placement: .detail) { completionEntry = nil }
                         if let error = model.errorMessage { Text(error).font(.caption).foregroundStyle(ReadingPalette.warning) }
                     }
-                    .padding(.top, 10)
+                    .padding(.top, 16)
                     .transition(FinishMoment.promptTransition)
-                }
-                if let ratingText {
-                    Label("Your rating: \(ratingText)", systemImage: "star.fill")
-                        .font(.caption)
-                        .foregroundStyle(ReadingPalette.accent)
+                } else {
+                    // The actions sit on the cover's bottom edge rather than leaving a gap beside it.
+                    Spacer(minLength: 18)
+                    heroActions
                 }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, minHeight: Self.heroCoverHeight, alignment: .topLeading)
         }
-        .padding(.vertical, 8)
+    }
+
+    /// `BookCoverView.Size.hero`'s height; the title column is at least this tall.
+    private static let heroCoverHeight: CGFloat = 198
+
+    /// Format, finish and rating on one quiet line under the author.
+    private var heroStatus: some View {
+        HStack(spacing: 10) {
+            BookFormatMenu(model: model, book: currentBook)
+            if let finishedEntry {
+                Label(finishedEntry.finishedAt.map { "Finished \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "Finished",
+                      systemImage: "checkmark.seal.fill")
+                    .font(ReadingType.controlLabel)
+                    .foregroundStyle(ReadingPalette.accent)
+            }
+            if let rating = model.rating(for: currentBook.id) {
+                HStack(spacing: 6) {
+                    RatingStars(rating: rating, size: 13)
+                    Text(rating.formatted(.number.precision(.fractionLength(0...2))))
+                        .font(ReadingType.controlLabel).monospacedDigit()
+                        .foregroundStyle(ReadingPalette.secondaryInk)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Your rating: \(rating.formatted(.number.precision(.fractionLength(0...2)))) out of 5")
+            }
+        }
+    }
+
+    /// Where the reader is in the book, while it is unfinished and the position is known.
+    @ViewBuilder private var heroProgress: some View {
+        let label = LibraryProgressLabel.saved(latestReliableProgress, pagesLogged: model.pages(forBookID: currentBook.id),
+                                               finished: finishedEntry != nil)
+        if finishedEntry == nil, let fraction = progressFraction {
+            VStack(alignment: .leading, spacing: 7) {
+                DottedProgressRow(fraction: fraction, dots: 28).frame(width: 260, height: 7)
+                Text([label.primary, label.detail].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).monospacedDigit().foregroundStyle(ReadingPalette.secondaryInk)
+            }
+            .padding(.top, 16)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Progress: \(label.accessibilityText)")
+        }
+    }
+
+    private var progressFraction: Double? {
+        guard let progress = latestReliableProgress, progress.reliable, progress.audio == nil else { return nil }
+        if let page = progress.page, let total = progress.totalPages, total > 0 { return min(1, Double(page) / Double(total)) }
+        return progress.fraction.map { min(1, max(0, $0)) }
+    }
+
+    @ViewBuilder private var heroActions: some View {
+        let readable = model.hasImportedEPUB(currentBook) && model.hasEPUB(currentBook)
+        let appleBooks = !readable && model.canReadAppleBooksCopy(currentBook)
+        HStack(spacing: 10) {
+            if readable {
+                let opening = model.isOpeningEPUB(currentBook)
+                Button { model.readEPUB(currentBook) } label: { Label(opening ? "Opening…" : "Read", systemImage: "book") }
+                    .buttonStyle(ReadingButtonStyle(emphasis: .primary))
+                    .disabled(opening)
+            } else if appleBooks {
+                let opening = model.preparingAppleBooksIDs.contains(currentBook.id)
+                Button { model.readFromAppleBooks(currentBook) } label: { Label(opening ? "Opening…" : "Read here", systemImage: "book") }
+                    .buttonStyle(ReadingButtonStyle(emphasis: .primary))
+                    .disabled(opening)
+                    .help("Open the copy Apple Books keeps of this book. Apple Books is not changed.")
+            }
+            if finishedEntry == nil {
+                Button { markFinished() } label: { Label("Mark as finished", systemImage: "checkmark.circle") }
+                    .buttonStyle(ReadingButtonStyle(emphasis: readable || appleBooks ? .secondary : .primary))
+                    .viewProbe("mark-finished")
+            } else {
+                Button { editingDates = true } label: { Label("Edit reading dates", systemImage: "calendar") }
+                    .accessibilityHint("Change when you started and finished this book")
+            }
+        }
+        .controlSize(.small)
     }
 
     /// Marks the book finished and claims its moment before Today, behind this sheet, can.
@@ -188,178 +289,181 @@ struct BookDetailView: View {
         completionEntry = entry
     }
 
-    private var readingSummary: some View {
+    // MARK: - Sections
+
+    private func readingSummary(_ facts: BookDetailFacts) -> some View {
         ReadingSection("Reading at a glance") {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top, spacing: 0) {
-                    if currentBook.resolvedFormat != .audiobook {
-                        StatLine(value: "\(observedPages)", label: "Pages")
-                        Hairline(axis: .vertical).frame(height: 44).padding(.horizontal, 18)
+                    if !isAudiobook {
+                        StatLine(value: model.pages(forBookID: currentBook.id).formatted(), label: "Pages")
+                        statDivider
                     }
-                    StatLine(value: ReadingFormat.duration(currentBook.resolvedFormat == .audiobook ? listeningCredited : credited), label: currentBook.resolvedFormat == .audiobook ? "Listening time" : "Reading time")
-                    if currentBook.resolvedFormat == .audiobook && credited > listeningCredited {
-                        Hairline(axis: .vertical).frame(height: 44).padding(.horizontal, 18)
-                        StatLine(value: ReadingFormat.duration(credited - listeningCredited), label: "Other reading time")
+                    StatLine(value: ReadingFormat.duration(isAudiobook ? facts.listeningCredited : facts.credited),
+                             label: isAudiobook ? "Listening time" : "Reading time")
+                    if isAudiobook && facts.credited > facts.listeningCredited {
+                        statDivider
+                        StatLine(value: ReadingFormat.duration(facts.credited - facts.listeningCredited), label: "Other reading time")
                     }
-                    if currentBook.resolvedFormat != .audiobook {
-                        Hairline(axis: .vertical).frame(height: 44).padding(.horizontal, 18)
-                        StatLine(value: ReadingFormat.pagesPerMinute(pagesPerMinute) ?? "Building pace", label: "Pace")
+                    if !isAudiobook {
+                        statDivider
+                        // A phrase in the numeral's place read as a figure; the label says it instead.
+                        let pace = ReadingFormat.pagesPerMinute(model.pagesPerMinute(forBookID: currentBook.id))
+                        StatLine(value: pace ?? "–", label: pace == nil ? "Pace · still measuring" : "Pace")
                     }
                 }
-                let corrected = model.manualPages(forBookID: currentBook.id)
-                if corrected > 0 {
-                    Text("Includes \(corrected.formatted()) manually added \(ReadingFormat.pageWord(corrected)). Pace uses automatic observations only.")
+                if facts.manualPages > 0 {
+                    Text("Includes \(facts.manualPages.formatted()) manually added \(ReadingFormat.pageWord(facts.manualPages)). Pace uses automatic observations only.")
                         .font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
                 }
+                savedPosition
             }
         }
-        .padding(.vertical, 6)
     }
 
-    private var sessionHistory: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Session history").font(ReadingType.bookTitle(19)).foregroundStyle(ReadingPalette.ink)
-                }
-                Spacer()
-                Text("\(sessionGroups.count) \(sessionGroups.count == 1 ? "session" : "sessions")")
-                    .font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
-            }
-            if sessionGroups.isEmpty {
-                Text("No sessions have been recorded for this book.").foregroundStyle(ReadingPalette.secondaryInk)
-                    .padding(.vertical, 8)
+    private var statDivider: some View { Hairline(axis: .vertical).frame(height: 44).padding(.horizontal, 20) }
+
+    /// The last position the journal trusts, as one line rather than a section of its own.
+    private var savedPosition: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: latestReliableProgress == nil ? "bookmark" : "bookmark.fill")
+                .font(.caption)
+                .foregroundStyle(latestReliableProgress == nil ? ReadingPalette.secondaryInk : ReadingPalette.accent)
+                .accessibilityHidden(true)
+            if let latestReliableProgress {
+                Text("Last saved position:").font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
+                ProgressDescription(observation: latestReliableProgress, font: .caption)
+                Text("· \(ReadingFormat.date(latestReliableProgress.observedAt))").font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
             } else {
-                LazyVStack(spacing: 8) {
-                    ForEach(showAllSessions ? sessionGroups : Array(sessionGroups.prefix(5))) { group in
-                        BookDetailSessionGroup(
-                            group: group,
-                            pages: model.pages(in: group),
-                            audio: model.audiobookProgress(in: group),
-                            isAudiobook: group.intervals.contains { model.isListening($0) },
-                            editSession: { editingInterval = $0 },
-                            delete: { deleteSessionID = $0 }
-                        )
-                    }
-                    if sessionGroups.count > 5 {
-                        Button(showAllSessions ? "Show recent sessions" : "Show all \(sessionGroups.count) sessions") { showAllSessions.toggle() }
-                            .buttonStyle(ReadingButtonStyle())
-                    }
-                }
+                Text("No reliable saved position yet.").font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
             }
         }
-        .readingPanel()
+        .accessibilityElement(children: .combine)
     }
 
-    private var privacyControls: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("This book").font(ReadingType.bookTitle(19)).foregroundStyle(ReadingPalette.ink)
-            BookDetailToggleRow(title: "Track reading", message: "Include new reading evidence in your journal.", isOn: trackingBinding)
-            Divider()
-            BookDetailToggleRow(title: "Share with Discord", message: "Allow this title on your Discord card when sharing is on.", isOn: sharingBinding)
-            Text("Changing either setting keeps existing history.")
-                .font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
-        }
-        .readingPanel()
-    }
-
-    private var artworkControls: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Discord artwork").font(ReadingType.bookTitle(19)).foregroundStyle(ReadingPalette.ink)
-                    Text(artworkStatus).font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
-                }
-                Spacer()
-                Image(systemName: model.publicCoverURL(for: currentBook).isEmpty ? "photo.on.rectangle.angled" : "checkmark.seal.fill")
-                    .foregroundStyle(model.publicCoverURL(for: currentBook).isEmpty ? ReadingPalette.secondaryInk : ReadingPalette.accent)
-            }
-            if currentBook.source != "stillleaf-epub" {
-            DisclosureGroup("Use a different public cover link") {
-                VStack(alignment: .leading, spacing: 8) {
-                    TextField("Public HTTPS image URL", text: $publicCoverURLDraft)
-                        .textFieldStyle(ReadingTextFieldStyle())
-                        .onSubmit { savePublicCoverURL() }
-                    HStack {
-                        Button("Save public link") { savePublicCoverURL() }
-                            .buttonStyle(ReadingButtonStyle(emphasis: .primary))
-                        Spacer()
-                        if !publicCoverURLDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Button("Remove link") { publicCoverURLDraft = ""; savePublicCoverURL() }
-                                .controlSize(.small)
-                                .buttonStyle(ReadingButtonStyle())
+    private func sessionHistory(_ groups: [ReadingSessionGroup], facts: BookDetailFacts) -> some View {
+        ReadingSection("Sessions") {
+            Text("\(groups.count) \(groups.count == 1 ? "session" : "sessions")")
+                .font(.caption).monospacedDigit().foregroundStyle(ReadingPalette.secondaryInk)
+        } content: {
+            if groups.isEmpty {
+                Text("No sessions have been recorded for this book.")
+                    .font(.callout).foregroundStyle(ReadingPalette.secondaryInk)
+            } else {
+                let shown = showAllSessions ? groups : Array(groups.prefix(5))
+                VStack(alignment: .leading, spacing: 0) {
+                    LazyVStack(spacing: 0) {
+                        ForEach(shown) { group in
+                            let listening = group.intervals.contains { facts.isListening($0) }
+                            BookDetailSessionGroup(
+                                group: group,
+                                pages: model.pages(in: group),
+                                // Only listening sessions carry a position to look up.
+                                audio: listening ? model.audiobookProgress(in: group) : nil,
+                                isAudiobook: listening,
+                                editSession: { editingInterval = $0 },
+                                delete: { deleteSessionID = $0 }
+                            )
+                            if group.id != shown.last?.id { Hairline() }
                         }
                     }
+                    if groups.count > 5 {
+                        Button(showAllSessions ? "Show recent sessions" : "Show all \(groups.count) sessions") { showAllSessions.toggle() }
+                            .controlSize(.small)
+                            .padding(.top, 12)
+                    }
                 }
-                .padding(.top, 7)
-            }
-            } else {
-                Text("Reading here uses local cover art only. Discord uses the app's generic artwork; your EPUB cover is never uploaded.")
-                    .font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
-            }
-            DisclosureGroup("Local cover override") {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("This changes the cover saved on this Mac. It is never uploaded or sent to Discord.")
-                        .font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
-                    Button("Choose local cover image") { model.chooseCover(for: currentBook) }
-                        .buttonStyle(ReadingButtonStyle())
-                }
-                .padding(.top, 7)
             }
         }
-        .readingPanel()
     }
 
-    private var advancedSection: some View {
-        DisclosureGroup {
-            VStack(alignment: .leading, spacing: 12) {
-                if let latestReliableProgress {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(ReadingPalette.accent)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Latest reliable progress").font(.callout.weight(.medium))
-                            ProgressDescription(observation: latestReliableProgress)
-                            Text(ReadingFormat.date(latestReliableProgress.observedAt)).font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
-                        }
+    /// Everything that changes how this book is kept, as one list of rows.
+    private var bookSettings: some View {
+        ReadingSection("Book settings") {
+            VStack(alignment: .leading, spacing: 0) {
+                // Grouped so the stack stays within the macOS 13 SDK's ten-view ViewBuilder limit.
+                Group {
+                    BookDetailRow(title: "Track reading", message: "Include new reading evidence in your journal.") {
+                        Toggle("Track reading", isOn: trackingBinding).labelsHidden().toggleStyle(.switch)
                     }
-                } else {
-                    Text("No reliable saved progress is available for this book.")
-                        .font(.callout).foregroundStyle(ReadingPalette.secondaryInk)
+                    Hairline()
+                    BookDetailRow(title: "Share with Discord", message: "Allow this title on your Discord card when sharing is on.") {
+                        Toggle("Share with Discord", isOn: sharingBinding).labelsHidden().toggleStyle(.switch)
+                    }
+                    Hairline()
                 }
-                Divider()
-                HStack {
-                    Text("Book management").font(.callout.weight(.medium))
-                    Spacer()
-                    Button("Merge with another book") { mergePresented = true }
-                        .controlSize(.small)
-                        .buttonStyle(ReadingButtonStyle())
+                discordArtwork
+                Hairline()
+                BookDetailRow(title: "Cover", message: "Changes the cover saved on this Mac. It is never uploaded or sent to Discord.") {
+                    Button("Choose image…") { model.chooseCover(for: currentBook) }.controlSize(.small)
+                }
+                Hairline()
+                BookDetailRow(title: "Linked editions", message: activeMerges.isEmpty
+                              ? "Combine this book with another copy so its reading counts once."
+                              : "Reading from linked copies counts toward this book.") {
+                    Button("Merge with another book…") { mergePresented = true }.controlSize(.small)
                 }
                 ForEach(activeMerges) { merge in
                     HStack {
-                        Text("Merged with \(otherBookName(merge))").font(.caption)
+                        Label("Merged with \(otherBookName(merge))", systemImage: "link")
+                            .font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
                         Spacer()
-                        Button("Unmerge") { model.unmerge(merge) }.controlSize(.small).buttonStyle(ReadingButtonStyle())
+                        Button("Unmerge") { model.unmerge(merge) }.controlSize(.small)
                     }
+                    .padding(.bottom, 10)
+                }
+                Text("Changing tracking or sharing keeps existing history.")
+                    .font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
+                    .padding(.top, 10)
+            }
+        }
+    }
+
+    @ViewBuilder private var discordArtwork: some View {
+        if currentBook.source == "stillleaf-epub" {
+            BookDetailRow(title: "Discord artwork",
+                          message: "Reading here uses local cover art only. Discord uses the app's generic artwork; your EPUB cover is never uploaded.") {
+                EmptyView()
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                BookDetailRow(title: "Discord artwork", message: artworkStatus) {
+                    Button(editingPublicCover ? "Hide" : (model.publicCoverURL(for: currentBook).isEmpty ? "Add link…" : "Change link…")) {
+                        withAnimation(motionReduced ? nil : ReadingMotion.selection) { editingPublicCover.toggle() }
+                    }
+                    .controlSize(.small)
+                }
+                if editingPublicCover {
+                    HStack(spacing: 10) {
+                        TextField("Public HTTPS image URL", text: $publicCoverURLDraft)
+                            .textFieldStyle(ReadingTextFieldStyle())
+                            .onSubmit { savePublicCoverURL() }
+                        Button("Save") { savePublicCoverURL() }
+                            .buttonStyle(ReadingButtonStyle(emphasis: .primary))
+                            .controlSize(.small)
+                        if !publicCoverURLDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Button("Remove") { publicCoverURLDraft = ""; savePublicCoverURL() }
+                                .controlSize(.small)
+                        }
+                    }
+                    .padding(.bottom, 14)
+                    .transition(.opacity)
                 }
             }
-            .padding(.top, 8)
-        } label: {
-            Label("Advanced and metadata", systemImage: "slider.horizontal.3")
-                .foregroundStyle(ReadingPalette.ink)
         }
-        .readingPanel()
     }
 
     private var footerActions: some View {
         HStack {
             Spacer()
             if activeMerges.isEmpty {
-                Button("Delete book", role: .destructive) { deleteBookConfirmation = true }
-                    .buttonStyle(ReadingButtonStyle())
+                Button(role: .destructive) { deleteBookConfirmation = true } label: { Label("Delete book…", systemImage: "trash") }
+                    .controlSize(.small)
             }
         }
-        .padding(.top, 2)
     }
+
+    // MARK: - Helpers
 
     private var artworkStatus: String {
         if !model.publicCoverURL(for: currentBook).isEmpty { return "Using a saved public cover link for this card." }
@@ -382,7 +486,7 @@ struct BookDetailView: View {
     }
 
     private var activeMerges: [BookMerge] {
-        resolver.activeMerges.filter { $0.sourceID == book.id || $0.targetID == book.id }
+        BookMergeResolver(merges: model.merges).activeMerges.filter { $0.sourceID == book.id || $0.targetID == book.id }
     }
 
     private func otherBookName(_ merge: BookMerge) -> String {
@@ -396,20 +500,50 @@ struct BookDetailView: View {
     }
 }
 
-private struct BookDetailToggleRow: View {
+/// Sections settle into place one after another as the sheet opens: a short rise and fade,
+/// staggered so the eye lands on the cover first. Layout is final from the first frame; only
+/// opacity and offset move, so nothing reflows while the sheet slides in.
+private struct DetailEntrance: ViewModifier {
+    let step: Int
+    let appeared: Bool
+    let reduced: Bool
+    /// Finishes inside the 0.45 s that preview renders settle for.
+    static let duration = 0.3
+    static let stagger = 0.04
+
+    func body(content: Content) -> some View {
+        let shown = appeared || reduced
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : 12)
+            .animation(reduced ? nil : Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: Self.duration).delay(Double(step) * Self.stagger),
+                       value: appeared)
+    }
+}
+
+private extension View {
+    func entrance(_ step: Int, _ appeared: Bool, _ reduced: Bool) -> some View {
+        modifier(DetailEntrance(step: step, appeared: appeared, reduced: reduced))
+    }
+}
+
+/// One setting: its name and a short explanation on the left, its control on the right.
+private struct BookDetailRow<Control: View>: View {
     let title: String
     let message: String
-    let isOn: Binding<Bool>
+    @ViewBuilder let control: () -> Control
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.callout.weight(.medium)).foregroundStyle(ReadingPalette.ink)
                 Text(message).font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 12)
-            Toggle(title, isOn: isOn).labelsHidden().toggleStyle(.switch)
+            Spacer(minLength: 16)
+            control()
         }
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -421,36 +555,52 @@ private struct BookDetailSessionGroup: View {
     let isAudiobook: Bool
     let editSession: (ReadingInterval) -> Void
     let delete: (String) -> Void
+    @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    // A row-wide button rather than a DisclosureGroup: the native disclosure inset its label, so
+    // the page counts stopped short of the right edge every other control in the sheet keeps.
     var body: some View {
-        DisclosureGroup {
-            LazyVStack(spacing: 0) {
-                ForEach(group.intervals) { interval in
-                    BookDetailSessionFragment(
-                        interval: interval,
-                        editSession: { editSession(interval) },
-                        delete: { delete(interval.sessionID) }
-                    )
-                    if interval.id != (group.intervals.last?.id ?? "") { Divider() }
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(reduceMotion ? nil : ReadingMotion.selection) { expanded.toggle() } } label: {
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(ReadingPalette.secondaryInk)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .frame(width: 12)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(ReadingFormat.date(group.start)).font(.callout.weight(.medium)).foregroundStyle(ReadingPalette.ink)
+                        Text(group.creditedSeconds == 0 && pages > 0 ? "Pages added manually" : "Credited \(ReadingFormat.duration(group.creditedSeconds))")
+                            .font(.caption).monospacedDigit().foregroundStyle(ReadingPalette.secondaryInk)
+                    }
+                    Spacer(minLength: 12)
+                    Text(audio.map { "\($0.fraction.formatted(.percent.precision(.fractionLength(0...1)))) · \($0.description)" } ?? (isAudiobook ? "Listening" : ReadingFormat.observedPages(pages)))
+                        .font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(ReadingPalette.accent)
                 }
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
             }
-            .padding(.top, 7)
-            .buttonStyle(ReadingButtonStyle())
-        } label: {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(ReadingFormat.date(group.start)).font(.callout.weight(.semibold)).foregroundStyle(ReadingPalette.ink)
-                    Text(group.creditedSeconds == 0 && pages > 0 ? "Pages added manually" : "Credited \(ReadingFormat.duration(group.creditedSeconds))")
-                        .font(.caption).monospacedDigit().foregroundStyle(ReadingPalette.secondaryInk)
+            .buttonStyle(.plain)
+            .accessibilityHint(expanded ? "Hide this session's parts" : "Show this session's parts")
+            if expanded {
+                LazyVStack(spacing: 0) {
+                    ForEach(group.intervals) { interval in
+                        BookDetailSessionFragment(
+                            interval: interval,
+                            editSession: { editSession(interval) },
+                            delete: { delete(interval.sessionID) }
+                        )
+                        if interval.id != (group.intervals.last?.id ?? "") { Hairline() }
+                    }
                 }
-                Spacer()
-                Text(audio.map { "\($0.fraction.formatted(.percent.precision(.fractionLength(0...1)))) · \($0.description)" } ?? (isAudiobook ? "Listening" : ReadingFormat.observedPages(pages)))
-                    .font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(ReadingPalette.accent)
+                // Under the date, past the chevron.
+                .padding(.leading, 22)
+                .padding(.bottom, 6)
+                .buttonStyle(ReadingButtonStyle())
+                .transition(.opacity)
             }
-            .padding(.vertical, 7)
         }
-        .padding(.horizontal, 10)
-        .background(ReadingPalette.canvas.opacity(0.62), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 }
 
@@ -462,7 +612,7 @@ private struct BookDetailSessionFragment: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(ReadingFormat.date(interval.start)).font(.callout.weight(.medium))
+                Text(ReadingFormat.date(interval.start)).font(.callout)
                 Text("\(interval.mode.rawValue.capitalized) · \(interval.disposition.rawValue)")
                     .font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
             }
@@ -471,14 +621,17 @@ private struct BookDetailSessionFragment: View {
                 .font(.caption).monospacedDigit().foregroundStyle(ReadingPalette.secondaryInk)
             Button("Edit", action: editSession).controlSize(.small)
             Button(role: .destructive, action: delete) { Image(systemName: "trash") }
+                .buttonStyle(ReadingButtonStyle(iconOnly: true))
+                .controlSize(.small)
                 .accessibilityLabel("Delete session")
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
     }
 }
 
 struct ProgressDescription: View {
     let observation: ProgressObservation
+    var font: Font = .callout
     var body: some View {
         Group {
             if let audio = observation.audio {
@@ -493,7 +646,7 @@ struct ProgressDescription: View {
                 Text("Progress observation is not reliable")
             }
         }
-        .font(.callout)
+        .font(font)
         .foregroundStyle(observation.reliable ? ReadingPalette.accent : ReadingPalette.secondaryInk)
     }
 }

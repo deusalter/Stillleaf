@@ -488,7 +488,12 @@ final class AppModel: ObservableObject {
     private func resolverID(_ id: String) -> String { mergeResolver.resolvedID(for: id) }
     /// The book a linked edition's history counts under, from the resolver built at the last refresh.
     func resolvedBookID(_ id: String) -> String { mergeResolver.resolvedID(for: id) }
-    func hasEPUB(_ book: BookRecord) -> Bool { !epubEditions(for: book).isEmpty }
+    /// Asked by every library card on every redraw, so it stops at the first edition instead of
+    /// collecting and sorting them all.
+    func hasEPUB(_ book: BookRecord) -> Bool {
+        let resolver = mergeResolver, canonicalID = resolverID(book.id)
+        return epubLibrary.publications.values.contains { resolver.resolvedID(for: "epub:" + $0.id) == canonicalID }
+    }
     func hasImportedEPUB(_ book: BookRecord) -> Bool {
         importedEPUBCanonicalIDs.contains(resolverID(book.id))
     }

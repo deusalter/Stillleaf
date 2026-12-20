@@ -29,56 +29,79 @@ struct AudiobookSection: View {
     @ObservedObject var player: AudiobookPlayer
     @State private var logging = false
     @State private var removing = false
+    /// Only audiobooks have anything to show here; the format itself is chosen with
+    /// `BookFormatMenu` in the Book details header.
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label("Book format", systemImage: "headphones").font(.headline)
-                Spacer()
-                ReadingSegmentedControl(label: "Book format", options: BookFormat.allCases,
-                    selection: Binding(get: { book.resolvedFormat }, set: { model.setBookFormat($0, for: book) }),
-                    title: { $0 == .text ? "Text" : "Audiobook" },
-                    systemImage: { $0 == .text ? "book.closed" : "headphones" })
-                    // The row's heading already names it; the picker's own label would say "Book format" twice.
-                    .labelsHidden()
-                    .frame(width: 260)
-                    .accessibilityIdentifier("book-format")
-            }
-            if book.resolvedFormat == .audiobook {
-                if let audio = model.audiobookProgress(for: book.id) {
-                    Text("\(audio.fraction.formatted(.percent.precision(.fractionLength(0...1)))) · \(audio.description)")
-                        .font(.title3.monospacedDigit())
-                    ProgressView(value: audio.fraction).accessibilityLabel("Audiobook content progress")
-                } else {
-                    Text("Add your current position and total duration.").foregroundStyle(ReadingPalette.secondaryInk)
-                }
-                if player.bookID == book.id {
-                    AudiobookPlaybackControls(player: player)
-                } else if book.audioFileName != nil {
-                    Button { model.openAudiobook(book) } label: { Label("Open audio player", systemImage: "play.circle") }
-                        .buttonStyle(ReadingButtonStyle(emphasis: .primary))
-                }
-                HStack {
-                    Button("Log listening…") { logging = true }
-                    Spacer()
-                    if book.audioFileName == nil {
-                        Button(model.importingAudio ? "Importing…" : "Import local audio…") { model.chooseAudiobook(for: book) }
-                            .disabled(model.importingAudio)
+        if book.resolvedFormat == .audiobook {
+            ReadingSection("Listening") {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let audio = model.audiobookProgress(for: book.id) {
+                        Text("\(audio.fraction.formatted(.percent.precision(.fractionLength(0...1)))) · \(audio.description)")
+                            .font(.title3.monospacedDigit())
+                        ProgressView(value: audio.fraction).accessibilityLabel("Audiobook content progress")
                     } else {
-                        Button("Remove audio copy…") { removing = true }
+                        Text("Add your current position and total duration.").foregroundStyle(ReadingPalette.secondaryInk)
                     }
+                    if player.bookID == book.id {
+                        AudiobookPlaybackControls(player: player)
+                    } else if book.audioFileName != nil {
+                        Button { model.openAudiobook(book) } label: { Label("Open audio player", systemImage: "play.circle") }
+                            .buttonStyle(ReadingButtonStyle(emphasis: .primary))
+                    }
+                    HStack {
+                        Button("Log listening…") { logging = true }
+                        Spacer()
+                        if book.audioFileName == nil {
+                            Button(model.importingAudio ? "Importing…" : "Import local audio…") { model.chooseAudiobook(for: book) }
+                                .disabled(model.importingAudio)
+                        } else {
+                            Button("Remove audio copy…") { removing = true }
+                        }
+                    }
+                    Text("Position measures content. Listening time records actual elapsed time, at any speed. Local playback stays private and does not publish to Discord.")
+                        .font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
+                    if let error = model.errorMessage { Text(error).font(.caption).foregroundStyle(ReadingPalette.warning) }
                 }
-                Text("Position measures content. Listening time records actual elapsed time, at any speed. Local playback stays private and does not publish to Discord.")
-                    .font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
-                if let error = model.errorMessage { Text(error).font(.caption).foregroundStyle(ReadingPalette.warning) }
             }
+            .readingPanel()
+            .sheet(isPresented: $logging) { AudiobookLogView(model: model, book: book) }
+            .alert("Remove the managed audio copy?", isPresented: $removing) {
+                Button("Cancel", role: .cancel) {}
+                Button("Move copy to Trash", role: .destructive) { model.removeAudiobook(book) }
+            } message: { Text("Your original audio file, saved position, and listening history stay intact.") }
         }
-        .readingPanel()
-        .sheet(isPresented: $logging) { AudiobookLogView(model: model, book: book) }
-        .alert("Remove the managed audio copy?", isPresented: $removing) {
-            Button("Cancel", role: .cancel) {}
-            Button("Move copy to Trash", role: .destructive) { model.removeAudiobook(book) }
-        } message: { Text("Your original audio file, saved position, and listening history stay intact.") }
     }
+}
+
+/// The book's format as one compact chip beside its other status, instead of a full-width
+/// segmented picker in a section of its own. Switching back to text is still refused while a
+/// local audio copy is kept (`AppModel.setBookFormat` explains why).
+@MainActor
+struct BookFormatMenu: View {
+    @ObservedObject var model: AppModel
+    let book: BookRecord
+
+    var body: some View {
+        let format = book.resolvedFormat
+        Menu {
+            Picker("Book format", selection: Binding(get: { book.resolvedFormat }, set: { model.setBookFormat($0, for: book) })) {
+                ForEach(BookFormat.allCases, id: \.self) { value in
+                    Label(Self.title(value), systemImage: Self.symbol(value)).tag(value)
+                }
+            }
+        } label: {
+            Label(Self.title(format), systemImage: Self.symbol(format))
+        }
+        .menuStyle(ReadingMenuStyle())
+        .fixedSize()
+        .help("Choose whether you read or listen to this book")
+        .accessibilityLabel("Book format")
+        .accessibilityValue(Self.title(format))
+        .accessibilityIdentifier("book-format")
+    }
+
+    static func title(_ format: BookFormat) -> String { format == .text ? "Text" : "Audiobook" }
+    static func symbol(_ format: BookFormat) -> String { format == .text ? "book.closed" : "headphones" }
 }
 
 @MainActor

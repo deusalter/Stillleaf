@@ -5,18 +5,15 @@ struct BookReviewSection: View {
     let bookID: String
     @State private var editing = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Your review").font(.headline)
-                    Text("Just for your journal. Always optional.").font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
-                }
-                Spacer()
-                Button(model.review(for: bookID) == nil ? "Write a review" : "Edit review") { editing = true }.controlSize(.small)
-            }
+        // Headed like every other Book details section; one action, beside the heading.
+        ReadingSection("Your review") {
+            Button(model.review(for: bookID) == nil ? "Write a review" : "Read or edit") { editing = true }.controlSize(.small)
+        } content: {
             if let review = model.review(for: bookID) {
                 Text(review).font(.callout).lineSpacing(4).lineLimit(6).textSelection(.enabled)
-                Button("Read or edit full review") { editing = true }.controlSize(.small)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Just for your journal. Always optional.").font(.caption).foregroundStyle(ReadingPalette.secondaryInk)
             }
         }.readingPanel()
         .sheet(isPresented: $editing) { BookReviewEditor(model: model, bookID: bookID).readingMotionAccessibility() }
