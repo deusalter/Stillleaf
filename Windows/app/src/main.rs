@@ -486,9 +486,21 @@ fn main() {
             // An .epub double-clicked in File Explorer starts Stillleaf with its path.
             let argv: Vec<String> = std::env::args().collect();
             open_from_explorer(app.handle(), &argv);
-            if argv.iter().any(|a| a == "--minimized") {
-                if let Some(window) = app.get_webview_window("library") {
+            // The Library starts hidden (tauri.conf.json `visible: false`) so it never flashes white
+            // before the page paints; the page shows it after its first frame (ui/titlebar.js).
+            if let Some(window) = app.get_webview_window("library") {
+                if argv.iter().any(|a| a == "--minimized") {
+                    // Minimised while hidden, then shown: a taskbar button, no window on screen.
                     let _ = window.minimize();
+                    let _ = window.show();
+                } else {
+                    // Should the page never get as far as showing it, show it anyway.
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_secs(3));
+                        if !window.is_visible().unwrap_or(true) {
+                            let _ = window.show();
+                        }
+                    });
                 }
             }
             // Development smoke: open a reader at launch to check the protocol and the event bridge.

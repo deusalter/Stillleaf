@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - 'Windows/**'
+      - 'Reader/desktop/reader/src/vines.js'
       - 'Sources/BooksCore/**'
       - 'Sources/BooksPlatform/FolderSync.swift'
       - 'Sources/BooksPlatform/EPUBPublicationImporter.swift'
@@ -49,6 +50,10 @@ jobs:
             ~/.cargo/git
             Windows/target
           key: windows-cargo-${{ hashFiles('Windows/Cargo.lock') }}
+      # The Library's garden runs the reader's vine model; the two copies must not drift apart.
+      - name: Vine model matches the reader's
+        shell: bash
+        run: diff -u ../Reader/desktop/reader/src/vines.js ui/vines.js
       - name: Format
         run: cargo fmt --all --check
       - name: Lint

@@ -6,6 +6,7 @@ import "./welcome.js";
 import { refreshHistory } from "./history.js";
 import { refreshTimeline } from "./timeline.js";
 import { refreshReviews } from "./reviews.js";
+import { setClearing } from "./garden.js";
 
 const invoke = (command, args) => window.__TAURI_INTERNALS__.invoke(command, args);
 const $ = (id) => document.getElementById(id);
@@ -15,13 +16,40 @@ const $ = (id) => document.getElementById(id);
 const views = ["today", "library", "history", "timeline", "reviews", "settings"];
 let current = "today";
 
+const stillMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+/** The Windows 11 navigation pill: it slides to the chosen destination, as the Mac's highlight does. */
+function placeIndicator(animate) {
+  const indicator = document.querySelector(".nav-indicator");
+  const chosen = document.querySelector('nav [aria-current="page"]');
+  if (!indicator || !chosen) return;
+  indicator.classList.toggle("still", !animate);
+  indicator.style.translate = `${chosen.offsetLeft}px ${chosen.offsetTop + (chosen.offsetHeight - 16) / 2}px`;
+}
+new ResizeObserver(() => placeIndicator(false)).observe(document.querySelector("nav"));
+
+/** Keeps the garden out from under the screen's header, whose text sits straight on the page. */
+function clearHeader(view) {
+  const header = $(`view-${view}`).querySelector(".page-header");
+  const garden = $("garden").getBoundingClientRect();
+  if (header) setClearing(header.getBoundingClientRect().bottom + document.querySelector("main").scrollTop - garden.top + 12);
+}
+
 function show(view) {
+  const changed = current !== view;
   current = view;
   for (const name of views) $(`view-${name}`).hidden = name !== view;
   for (const button of document.querySelectorAll("nav [data-view]")) {
     if (button.dataset.view === view) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
+  placeIndicator(changed);
+  if (changed) document.querySelector("main").scrollTop = 0;
+  // Each new screen fades in once (ReadingMotion.entrance).
+  const section = $(`view-${view}`);
+  section.classList.remove("entering");
+  if (changed && !stillMotion.matches) { void section.offsetWidth; section.classList.add("entering"); }
+  requestAnimationFrame(() => clearHeader(view));
   if (view === "today") refreshToday();
   if (view === "settings") refreshSettings();
   if (view === "history") refreshHistory();
@@ -33,6 +61,71 @@ for (const button of document.querySelectorAll("nav [data-view]")) {
 }
 
 // --- Today ---------------------------------------------------------------------------------------
+
+// The dotted goal ring (RingGeometry.swift): two rows of dots on a 260° arc, filled from the start
+// in the accent, with a breathing glow on the leading edge.
+const RING = { start: 140, sweep: 260, rows: [[37, 8, 0, 1], [31, 6, 16, 0.65]], width: 254, height: 240 };
+const SVG = "http://www.w3.org/2000/svg";
+
+function ringDots(fraction) {
+  const center = { x: RING.width / 2, y: RING.height * 0.53 };
+  const radius = Math.min(RING.width * 0.45, RING.height * 0.48);
+  const angle = (position) => (RING.start + position * RING.sweep) * Math.PI / 180;
+  const nodes = [];
+  RING.rows.forEach(([count, diameter, inset, track], row) => {
+    for (let index = 0; index < count; index++) {
+      const a = angle(index / (count - 1)), distance = radius - inset;
+      const coverage = Math.min(1, Math.max(0, fraction * count - index));
+      const dot = document.createElementNS(SVG, "circle");
+      dot.setAttribute("cx", (center.x + Math.cos(a) * distance).toFixed(2));
+      dot.setAttribute("cy", (center.y + Math.sin(a) * distance).toFixed(2));
+      dot.setAttribute("r", String(diameter / 2));
+      dot.setAttribute("class", coverage > 0 ? "ring-dot lit" : "ring-dot");
+      dot.style.setProperty("--coverage", (coverage * (row ? 0.7 : 1)).toFixed(3));
+      dot.style.setProperty("--track-alpha", String(track));
+      dot.style.setProperty("--delay", `${Math.round(index / count * 520)}ms`);
+      nodes.push(dot);
+    }
+  });
+  if (fraction > 0) {
+    const a = angle(Math.min(1, fraction)), distance = radius - 8;
+    const glow = document.createElementNS(SVG, "circle");
+    glow.setAttribute("cx", (center.x + Math.cos(a) * distance).toFixed(2));
+    glow.setAttribute("cy", (center.y + Math.sin(a) * distance).toFixed(2));
+    glow.setAttribute("r", "13");
+    glow.setAttribute("class", "ring-glow");
+    nodes.unshift(glow);
+  }
+  return nodes;
+}
+
+let ringFraction = null;
+function renderRing(fraction) {
+  const value = Math.round(Math.min(1, Math.max(0, fraction)) * 100) / 100;
+  if (value === ringFraction) return;
+  ringFraction = value;
+  $("ring-dots").replaceChildren(...ringDots(value));
+}
+
+/** Numbers count up to a new value once, as the Mac's CountingText does. */
+function countTo(element, value) {
+  const from = Number(element.dataset.value ?? 0);
+  element.dataset.value = String(value);
+  if (from === value || stillMotion.matches || document.visibilityState !== "visible") {
+    element.textContent = String(value);
+    return;
+  }
+  const started = performance.now(), length = 650;
+  const step = (now) => {
+    if (element.dataset.value !== String(value)) return;
+    const t = Math.min(1, (now - started) / length), eased = 1 - (1 - t) ** 3;
+    element.textContent = String(Math.round(from + (value - from) * eased));
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// --- Today (data) ---------------------------------------------------------------------------------------
 
 const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" });
 const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: "narrow" });
@@ -52,12 +145,10 @@ function renderToday({ today, tracker }) {
   const goal = today.goal;
   const pages = goal.unit === "pages";
   const value = pages ? today.pages : Math.floor(today.creditedSeconds / 60);
-  $("goal-value").textContent = String(value);
+  countTo($("goal-value"), value);
   $("goal-unit").textContent = pages ? (value === 1 ? "page" : "pages") : "min";
-  const percent = Math.round(goal.fraction * 100);
-  // A rounded line cap would draw a dot at zero, as if reading had started.
-  $("ring-fill").style.strokeDasharray = `${percent} 100`;
-  $("ring-fill").style.opacity = percent > 0 ? "1" : "0";
+  renderRing(goal.fraction);
+  $("view-today").querySelector(".goal-card").classList.toggle("reading", Boolean(tracker.reading));
   if (goal.target == null) {
     $("goal-text").textContent = "No daily goal is set.";
   } else if (goal.reached) {
@@ -86,7 +177,7 @@ function renderToday({ today, tracker }) {
   );
 
   const streak = today.streak;
-  $("streak-current").textContent = String(streak.current);
+  countTo($("streak-current"), streak.current);
   $("streak-unit").textContent = streak.current === 1 ? "day" : "days";
   $("streak-longest").textContent =
     `Longest: ${streak.longest} ${streak.longest === 1 ? "day" : "days"}` +
@@ -105,7 +196,7 @@ function renderToday({ today, tracker }) {
   const annual = today.annualGoal;
   $("annual-card").hidden = annual == null;
   if (annual != null) {
-    $("annual-finished").textContent = String(today.annualFinished);
+    countTo($("annual-finished"), today.annualFinished);
     $("annual-target").textContent = `of ${annual} books`;
   }
 }

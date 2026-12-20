@@ -16,7 +16,15 @@
         "height": 760,
         "minWidth": 640,
         "minHeight": 480,
-        "backgroundColor": "#f5f8f5",
+        "transparent": true,
+        "decorations": false,
+        "visible": false,
+        "shadow": true,
+        "windowEffects": {
+          "effects": [
+            "mica"
+          ]
+        },
         "useHttpsScheme": true
       }
     ],
