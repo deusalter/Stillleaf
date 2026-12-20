@@ -8,48 +8,72 @@ struct AppearancePicker: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.nativePreviewReduceMotion) private var previewReduceMotion
+    /// Appearance and Vine motion share one segment width, so the two controls line up
+    /// in the trailing column. It fits "System" with its symbol.
+    private static let segmentWidth: CGFloat = 90
+    /// Each swatch registers its frame here; the row's one ring takes the chosen swatch's frame.
+    @Namespace private var rings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 19) {
+        let dark = colorScheme == .dark
+        let motionOff = previewReduceMotion ?? reduceMotion
+        // With motion off each swatch draws its own ring and a short ease crossfades them;
+        // otherwise one ring per row travels between swatches, above every swatch it crosses.
+        let ringMotion = motionOff ? ReadingMotion.hover : ReadingMotion.selection
+        let travelling: Namespace.ID? = motionOff ? nil : rings
+        VStack(alignment: .leading, spacing: ReadingMetrics.Space.xl) {
             gardenPreview
-            appearanceGroup("Theme") {
-                // The supported dashboard widths fit all six palettes on one line.
-                HStack(spacing: 9) {
-                    ForEach(ReadingTheme.all) { theme in
-                        PaletteStrip(theme: theme, dark: colorScheme == .dark, selected: store.themeID == theme.id) {
-                            store.select(theme: theme.id)
-                        }
-                    }
-                }
-            }
             appearanceGroup("Color & display") {
-                SettingsRow(title: "Accent color", description: store.accent?.name ?? "Theme default") {
-                    HStack(spacing: 5) {
-                        AccentDot(name: "Theme default", color: ReadingPalette.fixed(store.theme.colors(dark: colorScheme == .dark, accent: nil).accent),
-                                  selected: store.accentID == nil, showsDefaultMark: true) { store.select(accent: nil) }
-                        ForEach(AccentPreset.all) { accent in
-                            AccentDot(name: accent.name, color: ReadingPalette.fixed(colorScheme == .dark ? accent.dark : accent.light),
-                                      selected: store.accentID == accent.id) { store.select(accent: accent.id) }
+                SettingsRow(title: "Theme", description: store.theme.name) {
+                    // The supported dashboard widths fit all six palettes on one line.
+                    HStack(spacing: 2) {
+                        ForEach(ReadingTheme.all) { theme in
+                            ThemeDot(theme: theme, dark: dark, selected: store.themeID == theme.id, ring: travelling) {
+                                store.select(theme: theme.id)
+                            }
                         }
                     }
+                    .overlay {
+                        if let travelling, ReadingTheme.all.contains(where: { $0.id == store.themeID }) {
+                            SelectionRing().matchedGeometryEffect(id: ThemeDot.ringID(store.themeID), in: travelling, isSource: false)
+                        }
+                    }
+                    .animation(ringMotion, value: store.themeID)
+                }
+                SettingsRow(title: "Accent color", description: store.accent?.name ?? "Theme default") {
+                    HStack(spacing: 2) {
+                        AccentDot(name: "Theme default", color: ReadingPalette.fixed(store.theme.colors(dark: dark, accent: nil).accent),
+                                  selected: store.accentID == nil, showsDefaultMark: true, ring: travelling) { store.select(accent: nil) }
+                        ForEach(AccentPreset.all) { accent in
+                            AccentDot(name: accent.name, color: ReadingPalette.fixed(dark ? accent.dark : accent.light),
+                                      selected: store.accentID == accent.id, ring: travelling) { store.select(accent: accent.id) }
+                        }
+                    }
+                    .overlay {
+                        if let travelling, store.accentID == nil || store.accent != nil {
+                            SelectionRing().matchedGeometryEffect(id: AccentDot.ringID(store.accent?.name ?? "Theme default"),
+                                                                  in: travelling, isSource: false)
+                        }
+                    }
+                    .animation(ringMotion, value: store.accentID)
                     .help("Tints buttons, selections and the vines.")
                 }
-                SettingsDivider()
                 SettingsRow(title: "Appearance", description: "System follows your Mac.") {
-                    Picker("Display mode", selection: Binding(get: { store.appearanceMode }, set: { store.select(appearance: $0) })) {
-                        ForEach(DashboardAppearance.allCases, id: \.self) { Text($0.label).tag($0) }
-                    }
-                    .labelsHidden().pickerStyle(.segmented).frame(width: 196)
-                    .accessibilityIdentifier("dashboard-appearance-mode")
+                    GlassSegmentedControl(
+                        label: "Display mode", options: DashboardAppearance.allCases,
+                        selection: Binding(get: { store.appearanceMode }, set: { store.select(appearance: $0) }),
+                        title: { $0.label }, systemImage: { $0.symbol }, style: .raised,
+                        minSegmentWidth: Self.segmentWidth)
+                        .accessibilityIdentifier("dashboard-appearance-mode")
                 }
             }
             appearanceGroup("Garden") {
                 SettingsRow(title: "Vine motion", description: "Reduce Motion and Low Power use still vines.") {
-                    Picker("Garden", selection: Binding(get: { store.gardenMode }, set: { store.select(garden: $0) })) {
-                        ForEach(GardenMode.allCases, id: \.self) { Text($0.label).tag($0) }
-                    }
-                    .labelsHidden().pickerStyle(.segmented).frame(width: 196)
-                    .accessibilityIdentifier("dashboard-garden-mode")
+                    GlassSegmentedControl(
+                        label: "Garden", options: GardenMode.allCases,
+                        selection: Binding(get: { store.gardenMode }, set: { store.select(garden: $0) }),
+                        title: { $0.label }, style: .raised, minSegmentWidth: Self.segmentWidth)
+                        .accessibilityIdentifier("dashboard-garden-mode")
                 }
             }
         }
@@ -97,40 +121,97 @@ struct AppearancePicker: View {
     }
 }
 
-private struct PaletteStrip: View {
+private extension DashboardAppearance {
+    var symbol: String {
+        switch self {
+        case .system: return "circle.lefthalf.filled"
+        case .light: return "sun.max"
+        case .dark: return "moon"
+        }
+    }
+}
+
+/// One theme as a small round swatch: its accent across one half, its raised surface
+/// and its page colour across the other, turned to a diagonal. The name lives once in
+/// the row's description and in the tooltip, not under every swatch.
+private struct ThemeDot: View {
     let theme: ReadingTheme
     let dark: Bool
     let selected: Bool
+    /// Given a namespace the swatch only reports its frame, and the row draws the ring.
+    let ring: Namespace.ID?
     let choose: () -> Void
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.nativePreviewReduceMotion) private var previewReduceMotion
+
+    static func ringID(_ themeID: String) -> String { "theme-\(themeID)" }
 
     var body: some View {
         let colors = theme.colors(dark: dark, accent: nil)
-        let shape = RoundedRectangle(cornerRadius: 7)
+        let motionOff = previewReduceMotion ?? reduceMotion
         Button(action: choose) {
-            VStack(spacing: 0) {
-                GeometryReader { bounds in
-                    HStack(spacing: 0) {
-                        ReadingPalette.fixed(colors.accent).frame(width: bounds.size.width * 0.625)
-                        ReadingPalette.fixed(colors.elevated).frame(width: bounds.size.width * 0.25)
-                        ReadingPalette.fixed(colors.canvas)
-                    }
+            HStack(spacing: 0) {
+                ReadingPalette.fixed(colors.accent)
+                VStack(spacing: 0) {
+                    ReadingPalette.fixed(colors.elevated)
+                    ReadingPalette.fixed(colors.canvas)
                 }
-                .frame(height: 26)
-                HStack(spacing: 2) {
-                    Text(theme.name).lineLimit(1)
-                    Spacer(minLength: 0)
-                    if selected { Image(systemName: "checkmark").imageScale(.small) }
-                }
-                .font(.caption.weight(selected ? .bold : .medium))
-                .padding(.horizontal, 7).frame(height: 25)
             }
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(selected ? ReadingPalette.accent : ReadingPalette.border, lineWidth: selected ? 2 : 1))
-            .contentShape(shape)
+            // A square turned about its centre still covers the circle it is clipped to.
+            .rotationEffect(.degrees(-45))
+            .frame(width: 24, height: 24)
+            .clipShape(Circle())
+            // Keeps a dark theme's page colour from melting into a dark page.
+            .overlay(Circle().strokeBorder(ReadingPalette.ink.opacity(0.12), lineWidth: 1))
+            .padding(3)
+            .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SwatchButtonStyle(hovering: hovering, motionOff: motionOff))
+        .modifier(SwatchRing(selected: selected, id: Self.ringID(theme.id), namespace: ring))
+        .onHover { hovering = $0 }
+        .help(theme.name)
         .accessibilityLabel("Theme: \(theme.name)")
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// The ring around the chosen swatch.
+struct SelectionRing: View {
+    var body: some View {
+        Circle().stroke(ReadingPalette.ink, lineWidth: 2)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Without a namespace a swatch draws its own ring when chosen. With one it only lends
+/// its frame to the namespace, and the row draws a single ring that travels on top.
+private struct SwatchRing: ViewModifier {
+    let selected: Bool
+    let id: String
+    let namespace: Namespace.ID?
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let namespace {
+            content.matchedGeometryEffect(id: id, in: namespace, isSource: true)
+        } else {
+            content.overlay { if selected { SelectionRing() } }
+        }
+    }
+}
+
+/// A swatch grows a touch under the pointer and gives under a press.
+private struct SwatchButtonStyle: ButtonStyle {
+    let hovering: Bool
+    let motionOff: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let scale: CGFloat = motionOff ? 1 : (configuration.isPressed ? 0.9 : (hovering ? 1.08 : 1))
+        return configuration.label
+            .scaleEffect(scale)
+            .animation(motionOff ? nil : ReadingMotion.press, value: configuration.isPressed)
+            .animation(motionOff ? nil : ReadingMotion.hover, value: hovering)
     }
 }
 
@@ -198,9 +279,18 @@ struct AccentDot: View {
     let color: Color
     let selected: Bool
     var showsDefaultMark = false
+    /// Given a namespace the dot only reports its frame there, and the row draws one ring
+    /// that slides between dots. Without one the dot draws its own ring.
+    var ring: Namespace.ID? = nil
     let choose: () -> Void
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.nativePreviewReduceMotion) private var previewReduceMotion
+
+    static func ringID(_ name: String) -> String { "accent-\(name)" }
 
     var body: some View {
+        let motionOff = previewReduceMotion ?? reduceMotion
         Button(action: choose) {
             ZStack {
                 Circle().fill(color).frame(width: 24, height: 24)
@@ -210,10 +300,11 @@ struct AccentDot: View {
                 }
             }
             .padding(3)
-            .overlay(Circle().stroke(selected ? ReadingPalette.ink : .clear, lineWidth: 2))
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SwatchButtonStyle(hovering: hovering, motionOff: motionOff))
+        .modifier(SwatchRing(selected: selected, id: Self.ringID(name), namespace: ring))
+        .onHover { hovering = $0 }
         .help(name)
         .accessibilityLabel("Accent: \(name)")
         .accessibilityAddTraits(selected ? .isSelected : [])
