@@ -36,6 +36,8 @@ test('unrecognized state and linked sources fail without a partial archive or ch
  const before=f.journal.listBooks();await fs.writeFile(path.join(stateRoot,'unknown.json'),'private');
  await assert.rejects(f.archive.exportTo(file),/Unrecognized reader state/);await assert.rejects(fs.stat(file),{code:'ENOENT'});
  await fs.unlink(path.join(stateRoot,'unknown.json'));
- const original=path.join(f.root,'editions',f.editionId,'original.epub');await fs.unlink(original);await fs.symlink(f.source,original);
+ const original=path.join(f.root,'editions',f.editionId,'original.epub');await fs.unlink(original);
+ // Windows refuses unprivileged symlinks unless Developer Mode is on; the check then cannot be staged.
+ try{await fs.symlink(f.source,original);}catch(error){if(process.platform!=='win32'||error.code!=='EPERM')throw error;t.diagnostic('symlink check skipped: Windows symlinks need Developer Mode');return;}
  await assert.rejects(f.archive.exportTo(file));await assert.rejects(fs.stat(file),{code:'ENOENT'});assert.deepEqual(f.journal.listBooks(),before);
 });

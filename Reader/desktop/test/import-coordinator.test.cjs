@@ -4,7 +4,7 @@ const {ImportCoordinator, epubArguments} = require('../src/import-coordinator.cj
 
 test('cold OS events wait for host readiness and present one Library', async () => {
   let presentations = 0; const imported = [];
-  const queue = new ImportCoordinator({presentLibrary: () => presentations++, importFile: async path => { imported.push(path); return {status:'imported', publication:{id:path}}; }});
+  const queue = new ImportCoordinator({platform:'linux', presentLibrary: () => presentations++, importFile: async path => { imported.push(path); return {status:'imported', publication:{id:path}}; }});
   await queue.enqueue(['/fixtures/a.epub']); await queue.enqueue(['/fixtures/b.epub','/fixtures/a.epub']);
   assert.equal(presentations, 0); assert.equal(imported.length, 0);
   await queue.setReady();
@@ -14,7 +14,7 @@ test('cold OS events wait for host readiness and present one Library', async () 
 
 test('warm events append to one serial queue, preserve failure and cancellation outcomes', async () => {
   let finish; let active = 0, maximum = 0;
-  const queue = new ImportCoordinator({presentLibrary:()=>{}, importFile: async path => {
+  const queue = new ImportCoordinator({platform:'linux', presentLibrary:()=>{}, importFile: async path => {
     maximum = Math.max(maximum, ++active);
     if (path.endsWith('/a.epub')) await new Promise(resolve => finish = resolve);
     active--; return {status:'imported', publication:{id:path}};
@@ -29,19 +29,19 @@ test('warm events append to one serial queue, preserve failure and cancellation 
 
 test('later explicit open can return a duplicate without reading', async () => {
   let count = 0;
-  const queue = new ImportCoordinator({presentLibrary:()=>{}, importFile: async () => ({status: ++count === 1 ? 'imported' : 'duplicate'})});
+  const queue = new ImportCoordinator({platform:'linux', presentLibrary:()=>{}, importFile: async () => ({status: ++count === 1 ? 'imported' : 'duplicate'})});
   await queue.setReady(); await queue.enqueue(['/fixtures/a.epub']); await queue.enqueue(['/fixtures/a.epub']);
   assert.equal(queue.snapshot().items[0].state, 'duplicate');
 });
 
 test('invalid importer results fail and next file proceeds; queue cap bounds a batch', async () => {
-  const queue = new ImportCoordinator({limit:2, presentLibrary:()=>{}, importFile:async path => path.endsWith('/a.epub') ? {} : {status:'imported'}});
+  const queue = new ImportCoordinator({platform:'linux', limit:2, presentLibrary:()=>{}, importFile:async path => path.endsWith('/a.epub') ? {} : {status:'imported'}});
   await queue.setReady(); await queue.enqueue(['/fixtures/a.epub','/fixtures/b.epub','/fixtures/c.epub']);
   assert.deepEqual(queue.snapshot().items.map(x=>x.state), ['failed','imported']); assert.equal(queue.snapshot().overflow,1);
 });
 
 test('OS arguments exclude executables and options', () => {
-  assert.deepEqual(epubArguments(['/app/Stillleaf','--inspect','/books/a.EPUB','relative.epub','/books/a.pdf']), ['/books/a.EPUB']);
+  assert.deepEqual(epubArguments(['/app/Stillleaf','--inspect','/books/a.EPUB','relative.epub','/books/a.pdf'], 'linux'), ['/books/a.EPUB']);
 });
 
  test('Windows argv and case aliases use Windows path semantics even in fixture tests', async () => {

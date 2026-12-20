@@ -288,7 +288,14 @@ test("future and unknown schemas and symlink paths reject without changing sourc
   assert.throws(() => new JournalStore(file), /Newer/);
   assert.deepEqual(fs.readFileSync(file), before);
   const alias = path.join(dir, "alias");
-  fs.symlinkSync(path.join(dir, "absent"), alias);
+  try {
+    fs.symlinkSync(path.join(dir, "absent"), alias);
+  } catch (error) {
+    // Windows refuses unprivileged symlinks unless Developer Mode is on; the check then cannot be staged.
+    if (process.platform !== "win32" || error.code !== "EPERM") throw error;
+    t.diagnostic("symlink check skipped: Windows symlinks need Developer Mode");
+    return;
+  }
   assert.throws(() => new JournalStore(alias), /Unsafe/);
   assert.equal(fs.existsSync(path.join(dir, "absent")), false);
 });
