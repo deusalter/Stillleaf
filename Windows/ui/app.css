@@ -28,6 +28,7 @@
   --hover: rgb(24 61 51 / 0.06);
   --chosen: rgb(23 102 80 / 0.14);
   --sidebar-width: 236px;
+  --titlebar: 40px;
   --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --book: Georgia, "Cambria", serif;
@@ -84,13 +85,31 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 #garden { width: calc(100% - var(--sidebar-width)); height: 100%; pointer-events: none; transition: translate 600ms var(--ease); }
 
+/* The title bar band: no strip of its own, just a place to drag the window and the caption buttons. */
+.titlebar { position: fixed; top: 0; left: 0; right: 0; height: var(--titlebar); z-index: 10; display: flex; justify-content: flex-end; }
+.captions { display: flex; height: 100%; }
+.caption {
+  display: grid; place-items: center; width: 46px; height: 100%; padding: 0; border: 0;
+  background: transparent; color: var(--ink); cursor: default;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+.caption svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; shape-rendering: geometricPrecision; }
+.caption:hover { background: var(--hover); }
+.caption:active { background: var(--chosen); }
+.caption.close:hover { background: #c42b1c; color: #fff; }
+.caption.close:active { background: #c84031; color: #fff; }
+.caption:focus-visible { outline-offset: -2px; border-radius: 0; }
+.glyph-restore, .maximized .glyph-max { display: none; }
+.maximized .glyph-restore { display: inline; }
+.inactive .caption:not(:hover) { color: var(--ink-2); opacity: 0.7; }
+
 .sidebar {
   position: relative;
   z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 22px;
-  padding: 18px 12px 20px;
+  padding: 14px 12px 20px;
   background: transparent;
 }
 .brand { display: flex; align-items: center; gap: 12px; padding: 4px 6px; }
@@ -128,7 +147,7 @@ nav button[aria-current="page"] .nav-icon { stroke: var(--moss); stroke-width: 1
 .nav-indicator.still { transition: none; }
 .local-note { margin-top: auto; padding: 0 10px; color: var(--ink-2); font-size: 12px; }
 
-main { position: relative; z-index: 1; overflow-y: auto; padding: 32px 40px 48px; }
+main { position: relative; z-index: 1; overflow-y: auto; padding: 44px 40px 48px; }
 .page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
 h1 { margin: 0; font: 600 30px/1.2 var(--display); }
 .subtle { margin: 4px 0 0; color: var(--ink-2); }
@@ -221,8 +240,9 @@ h1 { margin: 0; font: 600 30px/1.2 var(--display); }
   nav button span { display: none; }
   .nav-indicator { display: none; }
   .local-note { display: none; }
-  .layer, #garden { top: 60px; }
-  #garden { height: calc(100% - 60px); }
+  body { padding-top: var(--titlebar); }
+  .layer, #garden { top: calc(var(--titlebar) + 60px); }
+  #garden { height: calc(100% - var(--titlebar) - 60px); }
   main { padding: 24px 16px; }
 }
 
@@ -606,6 +626,8 @@ button:disabled { opacity: 0.55; cursor: progress; }
 @media (forced-colors: active) {
   html, .layer { background: Canvas; }
   #garden, .ring-glow, .nav-indicator { display: none; }
+  .caption { color: ButtonText; }
+  .caption:hover, .caption.close:hover { background: Highlight; color: HighlightText; }
   .ring-dot { fill: GrayText; opacity: 1; }
   .ring-dot.lit { fill: Highlight; }
   .week .dot { border: 1px solid CanvasText; background: Canvas; }

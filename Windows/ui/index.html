@@ -8,6 +8,15 @@
 </head>
 <body>
 <div class="layer" aria-hidden="true"></div>
+<!-- One unified window, as on the Mac: no system title bar strip. This band drags and double-click
+     maximises the window; the caption buttons sit on the page. -->
+<header class="titlebar" data-tauri-drag-region>
+  <div class="captions">
+    <button type="button" class="caption" data-caption="minimize" tabindex="-1" aria-label="Minimise" title="Minimise"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5.5h10"/></svg></button>
+    <button type="button" class="caption" data-caption="maximize" tabindex="-1" aria-label="Maximise" title="Maximise"><svg viewBox="0 0 10 10" aria-hidden="true"><rect class="glyph-max" x="0.5" y="0.5" width="9" height="9" rx="1"/><path class="glyph-restore" d="M2.5 2.5V1.5a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-1M0.5 3.5a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1z"/></svg></button>
+    <button type="button" class="caption close" data-caption="close" tabindex="-1" aria-label="Close" title="Close"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9"/></svg></button>
+  </div>
+</header>
 <canvas id="garden" aria-hidden="true"></canvas>
 <aside class="sidebar">
   <div class="brand">
@@ -315,6 +324,7 @@
   </form>
 </dialog>
 
+<script type="module" src="titlebar.js"></script>
 <script type="module" src="garden.js"></script>
 <script type="module" src="app.js"></script>
 <script type="module" src="discord.js"></script>
