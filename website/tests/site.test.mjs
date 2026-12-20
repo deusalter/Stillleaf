@@ -13,7 +13,7 @@ import {
   sitemapXML,
 } from "../src/site-build.js";
 import { releases } from "../src/releases.js";
-import { macUpdateFeed, updateFeedFiles } from "../src/update-feed.js";
+import { macUpdateFeed, updateFeedFiles, windowsUpdateFeed } from "../src/update-feed.js";
 
 const approved = { approved: true };
 const local = { approved: false };
@@ -176,6 +176,21 @@ test("the update feed is the app's contract, byte for byte", () => {
   );
   assert.equal(macUpdateFeed(publishedMac, configured), contract);
   assert.equal(site.updates.feedPath, "/updates/macos.json");
+});
+
+test("the Windows feed names the Windows app and has its own path", () => {
+  const source = readFileSync(new URL("../../Windows/app/src/updates.rs", import.meta.url), "utf8");
+  const identity = source.match(/BUNDLE_IDENTIFIER: &str = "([^"]+)"/)?.[1];
+  assert.equal(site.updates.windows.bundleIdentifier, identity);
+  assert.notEqual(site.updates.windows.feedPath, site.updates.feedPath);
+  const feed = JSON.parse(windowsUpdateFeed({ ...publishedMac, id: "windows" }, configured));
+  assert.equal(feed.bundleIdentifier, "com.stillleaf.windows");
+  assert.equal(feed.latest.build, publishedMac.artifact.build);
+  const files = updateFeedFiles(
+    [{ ...publishedMac, id: "windows", name: "Windows" }],
+    configured,
+  ).map((f) => f.fileName);
+  assert.deepEqual(files, []); // publication.approved is still false
 });
 
 test("the feed names the app's real bundle identifier", () => {

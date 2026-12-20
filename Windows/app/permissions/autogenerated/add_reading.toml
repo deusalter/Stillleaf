@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-reading"
+description = "Enables the add_reading command without any pre-configured scope."
+commands.allow = ["add_reading"]
+
+[[permission]]
+identifier = "deny-add-reading"
+description = "Denies the add_reading command without any pre-configured scope."
+commands.deny = ["add_reading"]

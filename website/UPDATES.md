@@ -74,3 +74,19 @@ There is no Sparkle appcast. The app has no updater framework (no third-party Sw
 ## Privacy
 
 An update check is one GET of this file, with `User-Agent: Stillleaf/<version>`, no cookies and no cache. Release builds check once a day only if **Settings → Data & privacy → Updates → Check automatically** is on (off by default), and otherwise only when you choose **Check now** or **Check for Updates…**. The privacy page and `docs/PRIVACY.md` describe exactly this. If the request ever changes, update both first.
+
+## Windows feed
+
+The Windows app (`Windows/app/src/updates.rs`) reads `https://<domain>/updates/windows.json` (`site.updates.windows.feedPath`). It has the same format as `macos.json`, with these differences:
+
+- **`bundleIdentifier`:** `com.stillleaf.windows`, so neither app can be offered the other's download.
+- **`minimumSystemVersion`:** a Windows version, for example `10.0.22000` for Windows 11.
+- **`build`:** compared with the Windows build number. Release builds set it with `STILLLEAF_BUILD`; without it, it defaults to `git rev-list --count HEAD`.
+
+The website writes it only when the `windows` release passes the same gates as the Mac's: `publication.approved`, an available and `verified` artifact, and a site origin.
+
+The Windows app checks only when it was built with `STILLLEAF_UPDATE_FEED_URL` set to this URL. As on the Mac, it:
+
+- refuses redirects;
+- sends only `Stillleaf/<version>`;
+- never downloads anything, only opens the release page in the browser.

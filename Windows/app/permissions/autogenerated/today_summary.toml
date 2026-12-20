@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-today-summary"
+description = "Enables the today_summary command without any pre-configured scope."
+commands.allow = ["today_summary"]
+
+[[permission]]
+identifier = "deny-today-summary"
+description = "Denies the today_summary command without any pre-configured scope."
+commands.deny = ["today_summary"]

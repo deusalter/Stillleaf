@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mark-book-finished"
+description = "Enables the mark_book_finished command without any pre-configured scope."
+commands.allow = ["mark_book_finished"]
+
+[[permission]]
+identifier = "deny-mark-book-finished"
+description = "Denies the mark_book_finished command without any pre-configured scope."
+commands.deny = ["mark_book_finished"]

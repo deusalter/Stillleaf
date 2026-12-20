@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-finished-timeline"
+description = "Enables the finished_timeline command without any pre-configured scope."
+commands.allow = ["finished_timeline"]
+
+[[permission]]
+identifier = "deny-finished-timeline"
+description = "Denies the finished_timeline command without any pre-configured scope."
+commands.deny = ["finished_timeline"]

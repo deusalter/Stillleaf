@@ -14,6 +14,8 @@ playwright-report/
 
 # Local data, exports and secrets
 *.sqlite*
+# The Mac-written backup the Windows tests restore (Tests/Fixtures/interop/README.md).
+!Tests/Fixtures/interop/history.sqlite
 *.db*
 *.log
 .env

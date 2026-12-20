@@ -46,9 +46,10 @@ export const releases = Object.freeze([
     name: "Windows",
     state: "development",
     summary:
-      "The journal and reader are being brought to Windows. There is no tested release or date yet.",
+      "The same journal and reader, built for Windows, and able to sync with your Mac and iPhone through a folder you choose. The download will appear here when the release is ready.",
     requirements: Object.freeze([
-      "Supported Windows versions and hardware requirements will be confirmed with the release.",
+      "Windows 11, 64-bit.",
+      "Optional sync needs a folder kept the same on each device, such as one in OneDrive or iCloud for Windows.",
     ]),
     artifact: null,
   }),

@@ -14,9 +14,10 @@
  * @property {{publisher: string|null, effectiveDate: string|null}} legal
  *   Publisher is the person or company responsible for the app; effectiveDate is YYYY-MM-DD.
  * @property {{state: IOSState, appStoreURL: string|null}} ios
- * @property {{feedPath: string, bundleIdentifier: string}} updates Where the Mac app's update check
- *   reads its feed, and the app identity the feed names. Both are fixed by the app
- *   (Info.plist StillleafUpdateFeedURL and CFBundleIdentifier); see UPDATES.md.
+ * @property {{feedPath: string, bundleIdentifier: string, windows: {feedPath: string, bundleIdentifier: string}}} updates
+ *   Where each app's update check reads its feed, and the app identity the feed names. Fixed by the
+ *   apps (the Mac's Info.plist StillleafUpdateFeedURL and CFBundleIdentifier; the Windows app's
+ *   STILLLEAF_UPDATE_FEED_URL and BUNDLE_IDENTIFIER); see UPDATES.md.
  */
 
 /** @type {Readonly<SiteConfig>} */
@@ -28,6 +29,11 @@ export const site = Object.freeze({
   updates: Object.freeze({
     feedPath: "/updates/macos.json",
     bundleIdentifier: "com.bookspresence.app",
+    // The Windows app (Windows/app/src/updates.rs) reads its own feed, naming its own identity.
+    windows: Object.freeze({
+      feedPath: "/updates/windows.json",
+      bundleIdentifier: "com.stillleaf.windows",
+    }),
   }),
 });
 
@@ -144,7 +150,11 @@ export function validateSite(config, { requirePublication = false } = {}) {
   if (
     !isRecord(updates) ||
     !isFeedPath(updates.feedPath) ||
-    !isBundleIdentifier(updates.bundleIdentifier)
+    !isBundleIdentifier(updates.bundleIdentifier) ||
+    !isRecord(updates.windows) ||
+    !isFeedPath(updates.windows.feedPath) ||
+    !isBundleIdentifier(updates.windows.bundleIdentifier) ||
+    updates.windows.feedPath === updates.feedPath
   )
     errors.push(
       "The update feed needs an absolute site path ending in .json and the app's bundle identifier.",

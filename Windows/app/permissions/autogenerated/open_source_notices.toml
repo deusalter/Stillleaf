@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-source-notices"
+description = "Enables the open_source_notices command without any pre-configured scope."
+commands.allow = ["open_source_notices"]
+
+[[permission]]
+identifier = "deny-open-source-notices"
+description = "Denies the open_source_notices command without any pre-configured scope."
+commands.deny = ["open_source_notices"]
