@@ -58,6 +58,7 @@ func runHistoryInteractionSmoke(model: AppModel) throws {
         ("timescale in dashboard replicas", { try checkTimescaleInReplicas(model: model) }),
         ("timescale pick reaches the published chart", { try checkTimescalePublishes(model: model) }),
         ("month day opening", checkMonthDayOpening),
+        ("reading menu pill padding", checkReadingMenuPillClicks),
     ]
     for (name, check) in checks {
         HistorySmokeWatchdog.progress("start: \(name)")
@@ -454,4 +455,94 @@ private func checkMonthDayOpening() throws {
         throw HistoryInteractionSmokeError.failed("\(label) has no working \"Open day\" accessibility action (found \(actions.map(\.name)))")
     }
     print("ui-smoke: month day ring selects on one click, opens on double-click, and exposes an Open day accessibility action")
+}
+
+// MARK: - Reading menu pills
+
+private func pressViews(in view: NSView) -> [String] {
+    (String(describing: type(of: view)).contains("PillPress") ? ["\(view.convert(view.bounds, to: nil))"] : [])
+        + view.subviews.flatMap { pressViews(in: $0) }
+}
+
+private struct ReadingMenuPillProbe: View {
+    @Binding var picks: [String]
+    var body: some View {
+        // Shaped like the Library shelf row: a text-labelled shelf menu and an icon-labelled sort menu.
+        ScrollView {
+            HStack(spacing: 14) {
+                Menu {
+                    Button("Reading") { picks.append("Reading") }
+                    Button("Finished") { picks.append("Finished") }
+                } label: { Text("All books · 12").lineLimit(1) }
+                    .menuStyle(ReadingMenuStyle())
+                Spacer(minLength: 12)
+                Menu {
+                    Button("Recent") { picks.append("Recent") }
+                    Button("Author") { picks.append("Author") }
+                } label: { Label("Title", systemImage: "arrow.up.arrow.down") }
+                    .menuStyle(ReadingMenuStyle())
+            }
+            .padding(24)
+        }
+        .buttonStyle(ReadingButtonStyle())
+    }
+}
+
+/// A press on a reading menu pill's padding, away from its label, must open the menu the
+/// way a press on the label does: on mouse-down, through real window events.
+@MainActor
+func checkReadingMenuPillClicks() throws {
+    var picks: [String] = []
+    let binding = Binding(get: { picks }, set: { picks = $0 })
+    let (window, host) = hostedWindow(ReadingMenuPillProbe(picks: binding), size: NSSize(width: 460, height: 120))
+    defer { window.contentView = nil; window.close() }
+    let popups = popupButtons(in: host).sorted { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
+    guard popups.count == 2 else {
+        throw HistoryInteractionSmokeError.failed("Expected the shelf and sort popups, found \(popups.count). Tree:\n\(describe(host))")
+    }
+    var report: [String] = []
+    for (name, popup) in zip(["shelf", "sort"], popups) {
+        let frame = popup.convert(popup.bounds, to: nil)
+        // The pill reaches about 7 pt beyond the native control at each side and 8 pt above and
+        // below it. The label goes first, as a control: if it fails, the event plumbing is broken.
+        let spots: [(String, NSPoint)] = [
+            ("label", NSPoint(x: frame.midX, y: frame.midY)),
+            ("leading padding", NSPoint(x: frame.minX - 3, y: frame.midY)),
+            ("trailing padding", NSPoint(x: frame.maxX + 3, y: frame.midY)),
+            ("top padding", NSPoint(x: frame.midX, y: frame.maxY + 5)),
+            ("bottom padding", NSPoint(x: frame.midX, y: frame.minY - 5)),
+        ]
+        for (spot, point) in spots {
+            // hitTest takes the point in the receiver's superview, so ask the window's frame view.
+            if spot != "label", let hit = window.contentView?.superview?.hitTest(point), hit === popup || hit.isDescendant(of: popup) {
+                throw HistoryInteractionSmokeError.failed("\(name) \(spot) at \(point) lands on the native control itself (frame \(frame)); the check would prove nothing")
+            }
+            // Fires only inside the menu's tracking loop, and closes the menu again.
+            let timer = Timer(timeInterval: 0.02, repeats: true) { _ in
+                MainActor.assumeIsolated { popup.menu?.cancelTracking() }
+            }
+            var tracked = false
+            let began = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { _ in
+                MainActor.assumeIsolated { tracked = true }
+            }
+            RunLoop.main.add(timer, forMode: .eventTracking)
+            HistorySmokeWatchdog.progress("clicking the \(name) pill's \(spot)")
+            // A native popup opens on mouse-down, so a press on the padding must too, before the release.
+            mouse(.leftMouseDown, at: point, in: window)
+            _ = pump(timeout: 1, until: { tracked })
+            mouse(.leftMouseUp, at: point, in: window)
+            timer.invalidate()
+            NotificationCenter.default.removeObserver(began)
+            settle(host, passes: 1)
+            guard tracked else {
+                let hit = window.contentView?.superview?.hitTest(point)
+                let chain = sequence(first: hit, next: { $0?.superview }).prefix(4).compactMap { $0 }
+                    .map { "\(type(of: $0)) \($0.convert($0.bounds, to: nil))" }.joined(separator: " < ")
+                throw HistoryInteractionSmokeError.failed("A click on the \(name) pill's \(spot) at \(point) (control \(frame)) did not open its menu on mouse-down; the click lands on \(chain); press views at \(pressViews(in: host)). Tree:\n\(describe(host))")
+            }
+            report.append("\(name) \(spot)")
+        }
+    }
+    guard picks.isEmpty else { throw HistoryInteractionSmokeError.failed("Opening the pills chose items \(picks)") }
+    print("ui-smoke: reading menu pills open from their padding as well as their label (\(report.joined(separator: ", ")))")
 }
