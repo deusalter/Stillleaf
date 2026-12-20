@@ -1,4 +1,6 @@
-/* Stillleaf for Windows. Colours adapt the Mac's ReadingPalette (Stillleaf theme), as the website does. */
+/* Stillleaf for Windows. Colours adapt the Mac's ReadingPalette (Stillleaf theme), as the website does.
+   The window is the Mac dashboard in Windows 11 terms: Mica under the title bar and the navigation pane,
+   a content layer over it in which the day's vine garden grows, and frosted glass panels on the garden. */
 :root {
   color-scheme: light;
   --paper: #f5f8f5;
@@ -9,12 +11,27 @@
   --moss: #176650;
   --moss-ink: #ffffff;
   --line: #d0ded6;
+  --track: #d5e4dc;
   --focus: #176650;
   --shadow: 0 1px 2px rgb(24 61 51 / 0.08), 0 6px 18px rgb(24 61 51 / 0.08);
-  --radius: 10px;
+  --radius: 16px;
+  /* Glass (GlassSurface.swift): the theme surface at 55%, a white rim and top light, a soft shadow. */
+  --glass: rgb(233 241 237 / 0.62);
+  --glass-light: rgb(255 255 255 / 0.34);
+  --rim: rgb(255 255 255 / 0.85);
+  --rim-low: rgb(255 255 255 / 0.3);
+  --glass-shadow: 0 10px 28px rgb(24 61 51 / 0.12), 0 1px 2px rgb(24 61 51 / 0.06);
+  /* The content layer over Mica (Windows 11's layer fill), in the theme canvas. */
+  --layer: rgb(245 248 245 / 0.92);
+  --layer-edge: rgb(24 61 51 / 0.08);
+  --mica-fallback: #e2ebe6;
+  --hover: rgb(24 61 51 / 0.06);
+  --chosen: rgb(23 102 80 / 0.14);
+  --sidebar-width: 236px;
   --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --book: Georgia, "Cambria", serif;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -27,74 +44,138 @@
     --moss: #7cc3a8;
     --moss-ink: #0d1512;
     --line: #2a3a33;
+    --track: #24352f;
     --focus: #7cc3a8;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 18px rgb(0 0 0 / 0.3);
+    --glass: rgb(24 37 31 / 0.56);
+    --glass-light: rgb(255 255 255 / 0.08);
+    --rim: rgb(255 255 255 / 0.2);
+    --rim-low: rgb(255 255 255 / 0.04);
+    --glass-shadow: 0 10px 28px rgb(0 0 0 / 0.38), 0 1px 2px rgb(0 0 0 / 0.3);
+    --layer: rgb(17 26 24 / 0.9);
+    --layer-edge: rgb(255 255 255 / 0.06);
+    --mica-fallback: #1c2421;
+    --hover: rgb(255 255 255 / 0.06);
+    --chosen: rgb(124 195 168 / 0.16);
   }
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+/* Transparent so the window's Mica shows through (tauri.conf.json windowEffects). */
+html { height: 100%; background: transparent; }
 body {
+  height: 100%;
   margin: 0;
   display: grid;
-  grid-template-columns: 220px 1fr;
-  background: var(--paper);
+  grid-template-columns: var(--sidebar-width) 1fr;
+  background: transparent;
   color: var(--ink);
   font: 14px/1.5 var(--ui);
 }
 button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 
+/* The content layer and the garden behind the page. Both stay put while the page scrolls. */
+.layer, #garden { position: fixed; top: 0; right: 0; bottom: 0; left: var(--sidebar-width); }
+.layer {
+  background: var(--layer);
+  border-top-left-radius: 10px;
+  box-shadow: inset 1px 1px 0 var(--layer-edge);
+}
+#garden { width: calc(100% - var(--sidebar-width)); height: 100%; pointer-events: none; transition: translate 600ms var(--ease); }
+
 .sidebar {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  padding: 24px 16px;
-  background: var(--sidebar);
-  border-right: 1px solid var(--line);
-}
-.brand { display: flex; align-items: center; gap: 10px; font: 600 18px/1 var(--display); padding: 0 8px; }
-.pageleaf { width: 26px; height: 26px; fill: var(--moss); }
-nav { display: grid; gap: 2px; }
-nav button {
-  text-align: left;
-  padding: 8px 12px;
-  border: 0;
-  border-radius: 8px;
+  gap: 22px;
+  padding: 18px 12px 20px;
   background: transparent;
-  color: var(--ink-2);
 }
-nav button:hover { background: rgb(127 160 145 / 0.14); color: var(--ink); }
-nav button[aria-current="page"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: var(--shadow); }
-.local-note { margin-top: auto; padding: 0 8px; color: var(--ink-2); font-size: 12px; }
+.brand { display: flex; align-items: center; gap: 12px; padding: 4px 6px; }
+.brand-mark {
+  display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px;
+  background: var(--glass); border: 1px solid var(--rim);
+  box-shadow: inset 0 1px 0 var(--glass-light), var(--glass-shadow);
+}
+.brand-text { display: grid; gap: 1px; font: 600 17px/1.15 var(--display); }
+.brand-text small { font: 400 12px/1.3 var(--ui); color: var(--ink-2); }
+.pageleaf { width: 24px; height: 24px; fill: var(--moss); }
+nav { position: relative; display: grid; gap: 3px; }
+nav button {
+  display: flex; align-items: center; gap: 12px;
+  min-height: 38px;
+  text-align: left;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  transition: background-color 140ms ease-out;
+}
+nav button:hover { background: var(--hover); }
+nav button:active { background: var(--chosen); }
+nav button[aria-current="page"] { background: var(--chosen); font-weight: 600; }
+.nav-icon { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+nav button[aria-current="page"] .nav-icon { stroke: var(--moss); stroke-width: 1.6; }
+/* Windows 11's selection pill, sliding between destinations. */
+.nav-indicator {
+  position: absolute; top: 0; left: 0; width: 3px; height: 16px; border-radius: 2px;
+  background: var(--moss); z-index: 1; pointer-events: none;
+  transition: translate 260ms var(--ease);
+}
+.nav-indicator.still { transition: none; }
+.local-note { margin-top: auto; padding: 0 10px; color: var(--ink-2); font-size: 12px; }
 
-main { overflow-y: auto; padding: 32px 40px 48px; }
+main { position: relative; z-index: 1; overflow-y: auto; padding: 32px 40px 48px; }
 .page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
 h1 { margin: 0; font: 600 30px/1.2 var(--display); }
 .subtle { margin: 4px 0 0; color: var(--ink-2); }
 .primary {
-  padding: 8px 16px;
+  padding: 8px 18px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 999px;
   background: var(--moss);
   color: var(--moss-ink);
   font-weight: 600;
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.18) inset, 0 4px 12px rgb(23 102 80 / 0.22);
+  transition: filter 140ms ease-out, transform 100ms ease-out;
 }
 .primary:hover { filter: brightness(1.08); }
-.status { margin: 0 0 20px; padding: 10px 14px; border-radius: 8px; background: var(--sidebar); color: var(--ink); }
+.primary:active { transform: scale(0.98); }
+.status { margin: 0 0 20px; padding: 10px 14px; border-radius: 12px; background: var(--glass); border: 1px solid var(--rim); backdrop-filter: blur(16px) saturate(1.3); color: var(--ink); }
 
-.empty { max-width: 420px; margin: 12vh auto 0; text-align: center; }
+/* Glass: every surface that carries text over the garden. */
+.card, .glass {
+  background-color: var(--glass);
+  background-image: linear-gradient(135deg, var(--glass-light), transparent 55%);
+  border: 1px solid var(--rim);
+  border-right-color: var(--rim-low);
+  border-bottom-color: var(--rim-low);
+  border-radius: var(--radius);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(20px) saturate(1.35);
+}
+
+/* A screen fades and rises a little as it opens (ReadingMotion.entrance). The surfaces animate, not the
+   screen: an ancestor with opacity below 1 would cut the glass off from the garden it frosts. */
+.view.entering :is(.page-header, .card, .glass, .status) { animation: enter 220ms var(--ease) backwards; }
+@keyframes enter { from { opacity: 0; translate: 0 8px; } }
+
+.empty { max-width: 460px; margin: 10vh auto 0; padding: 32px 28px; text-align: center; }
 .empty h2 { margin: 0 0 8px; font: 400 26px/1.3 var(--book); }
 .empty p { margin: 0 0 20px; color: var(--ink-2); }
 
 .books {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 24px;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 28px 24px;
 }
+.books:empty { display: none; }
 .book { display: grid; gap: 10px; }
 .book button.cover-button { padding: 0; border: 0; background: none; border-radius: 6px; }
 .book button.cover-button:disabled { cursor: default; }
@@ -111,29 +192,37 @@ h1 { margin: 0; font: 600 30px/1.2 var(--display); }
   aspect-ratio: 2 / 3;
   width: 100%;
   border-radius: 6px;
-  box-shadow: var(--shadow);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 10px 22px rgb(24 61 51 / 0.18), inset 3px 0 0 rgb(255 255 255 / 0.12), inset 6px 0 0 rgb(0 0 0 / 0.12);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 16px 14px;
+  padding: 16px 14px 16px 18px;
   text-align: left;
   color: #f5f8f5;
   font: 400 16px/1.25 var(--book);
   overflow: hidden;
+  background-image: linear-gradient(160deg, rgb(255 255 255 / 0.14), transparent 45%, rgb(0 0 0 / 0.22));
 }
-.jacket small { font: 12px/1.3 var(--ui); opacity: 0.85; }
+.jacket small { font: 12px/1.3 var(--ui); opacity: 0.85; letter-spacing: 0.04em; text-transform: uppercase; }
 .book-title { margin: 0; font-weight: 600; line-height: 1.3; }
 .book-meta { margin: 2px 0 0; color: var(--ink-2); font-size: 12.5px; }
-.book .cover-button:hover .cover, .book .cover-button:hover .jacket { transform: translateY(-2px); transition: transform 120ms ease-out; }
+.book .cover, .book .jacket { transition: transform 160ms var(--ease), box-shadow 160ms var(--ease); }
+.book .cover-button:hover .cover, .book .cover-button:hover .jacket { transform: translateY(-3px); }
 @media (prefers-reduced-motion: reduce) {
   .book .cover-button:hover .cover, .book .cover-button:hover .jacket { transform: none; }
 }
 
 @media (max-width: 760px) {
+  :root { --sidebar-width: 0px; }
   body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  .sidebar { flex-direction: row; align-items: center; padding: 12px 16px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .sidebar { flex-direction: row; align-items: center; padding: 10px 12px; }
+  .brand-text small { display: none; }
   nav { grid-auto-flow: column; }
+  nav button span { display: none; }
+  .nav-indicator { display: none; }
   .local-note { display: none; }
+  .layer, #garden { top: 60px; }
+  #garden { height: calc(100% - 60px); }
   main { padding: 24px 16px; }
 }
 
@@ -142,25 +231,38 @@ h1 { margin: 0; font: 600 30px/1.2 var(--display); }
 .alert { background: #fbe9e7; color: #7a2418; }
 @media (prefers-color-scheme: dark) { .alert { background: #3a1c17; color: #f3c3b8; } }
 .today-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; }
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; box-shadow: var(--shadow); }
-.card h2 { margin: 0 0 8px; font: 600 13px/1.3 var(--ui); letter-spacing: 0.02em; text-transform: uppercase; color: var(--ink-2); }
-.goal-card { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: center; }
-.lead { margin: 0 0 14px; font: 400 20px/1.35 var(--book); }
+.card { padding: 20px 22px; }
+.card h2 { margin: 0 0 8px; font: 600 13px/1.3 var(--ui); color: var(--ink-2); }
+.goal-card { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: center; padding: 18px 28px 18px 18px; }
+.lead { margin: 0 0 14px; font: 400 22px/1.35 var(--book); }
 .figure { margin: 0; font: 400 18px/1.2 var(--book); color: var(--ink-2); }
-.figure strong { font: 600 40px/1 var(--display); color: var(--ink); }
-.ring { position: relative; width: 150px; height: 150px; }
-.ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
-.ring circle { fill: none; stroke-width: 10; }
-.ring-track { stroke: var(--sidebar); }
-.ring-fill { stroke: var(--moss); stroke-linecap: round; stroke-dasharray: 0 100; transition: stroke-dasharray 400ms ease-out; }
-@media (prefers-reduced-motion: reduce) { .ring-fill { transition: none; } }
-.ring-label { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
-.ring-label strong { font: 600 34px/1 var(--display); }
-.ring-label span { color: var(--ink-2); font-size: 13px; }
+.figure strong { font: 600 40px/1 var(--display); color: var(--ink); font-variant-numeric: tabular-nums; }
+.ring { position: relative; width: 210px; height: 198px; }
+.ring svg { width: 100%; height: 100%; overflow: visible; }
+.ring-dot { fill: var(--track); opacity: var(--track-alpha, 1); }
+.ring-dot.lit {
+  fill: color-mix(in srgb, var(--moss) calc(var(--coverage) * 100%), var(--track));
+  opacity: 1;
+  animation: dot-fill 420ms var(--ease) var(--delay) both;
+}
+@keyframes dot-fill { from { fill: var(--track); } }
+/* The leading edge breathes on a 4 s cycle (RingLife.swift); a little brighter while a book is open. */
+.ring-glow { fill: var(--moss); opacity: 0.16; transform-box: fill-box; transform-origin: center; animation: breathe 4s ease-in-out infinite; }
+.reading .ring-glow { opacity: 0.26; }
+@keyframes breathe { 50% { transform: scale(1.35); opacity: 0.06; } }
+@media (prefers-reduced-motion: reduce) { .ring-dot.lit, .ring-glow { animation: none; } }
+.ring-label { position: absolute; inset: 0 0 6% 0; display: grid; place-content: center; text-align: center; }
+.ring-label strong { font: 300 58px/1 var(--display); font-variant-numeric: tabular-nums; }
+.ring-label span { color: var(--ink-2); font-size: 13px; margin-top: 4px; }
+/* This week, as bars that fill from the bottom. */
 .week { list-style: none; display: flex; gap: 10px; margin: 0; padding: 0; }
-.week li { display: grid; justify-items: center; gap: 4px; font-size: 11.5px; color: var(--ink-2); }
-.week .dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); background: conic-gradient(var(--moss) calc(var(--fraction, 0) * 1turn), transparent 0); }
-.week .reached .dot { border-color: var(--moss); background: var(--moss); }
+.week li { display: grid; justify-items: center; gap: 6px; font-size: 11.5px; color: var(--ink-2); }
+.week .dot {
+  width: 30px; height: 36px; border-radius: 7px;
+  background: linear-gradient(to top, color-mix(in srgb, var(--moss) 70%, transparent) calc(var(--fraction, 0) * 100%), var(--track) 0);
+}
+.week .reached .dot { background: var(--moss); box-shadow: 0 3px 10px rgb(23 102 80 / 0.25); }
+.week .today .dot { outline: 2px solid var(--moss); outline-offset: 2px; }
 .week .today span { color: var(--ink); font-weight: 600; }
 @media (max-width: 760px) { .goal-card { grid-template-columns: 1fr; justify-items: start; } }
 
@@ -502,12 +604,14 @@ button:disabled { opacity: 0.55; cursor: progress; }
 
 /* Windows contrast themes replace colours; keep progress and selection visible with system colours. */
 @media (forced-colors: active) {
-  .ring-track { stroke: GrayText; }
-  .ring-fill { stroke: Highlight; }
-  .week .dot { border-color: CanvasText; background: Canvas; }
+  html, .layer { background: Canvas; }
+  #garden, .ring-glow, .nav-indicator { display: none; }
+  .ring-dot { fill: GrayText; opacity: 1; }
+  .ring-dot.lit { fill: Highlight; }
+  .week .dot { border: 1px solid CanvasText; background: Canvas; }
   .week .reached .dot { background: Highlight; border-color: Highlight; }
   nav button[aria-current="page"] { outline: 2px solid Highlight; }
-  .card, .cover, .jacket { border: 1px solid CanvasText; }
+  .card, .glass, .cover, .jacket { border: 1px solid CanvasText; backdrop-filter: none; background: Canvas; }
   .primary { border: 1px solid ButtonText; }
 }
 
@@ -584,3 +688,25 @@ dialog.sheet.welcome section { display: grid; gap: 12px; }
 .welcome-leaf { width: 44px; height: 44px; }
 .welcome-nav { justify-content: flex-end; }
 dialog.sheet.welcome section[hidden], dialog.sheet .field[hidden] { display: none; }
+
+/* Quiet buttons: small glass capsules, as on the Mac. */
+.history-controls button, .atlas-head button, .review-head button, .editor-row button, .rating-fine button,
+.book-dialog .actions button:not(.primary), .dialog-close, .year-dates button, .actions button:not(.primary),
+.book-details-open, .correction {
+  border-radius: 999px;
+  border-color: var(--rim);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  box-shadow: 0 1px 2px rgb(24 61 51 / 0.08);
+  transition: border-color 140ms ease-out, background-color 140ms ease-out;
+}
+.segmented { padding: 3px; gap: 2px; border-radius: 999px; background: var(--glass); border: 1px solid var(--rim); backdrop-filter: blur(16px); }
+.segmented button { border-color: transparent; background: transparent; box-shadow: none; }
+.search { border-radius: 999px; background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.timeline-row, .month-day, .week-day, .lane-button, .choose-book { transition: background-color 140ms ease-out; }
+
+/* Reduce transparency (Windows: Settings › Personalisation › Colours › Transparency effects): solid surfaces, no frosting. */
+@media (prefers-reduced-transparency: reduce) {
+  html { background: var(--mica-fallback); }
+  .layer { background: var(--paper); }
+  .card, .glass, .segmented, .status { background: var(--surface); backdrop-filter: none; }
+}
