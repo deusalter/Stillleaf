@@ -111,7 +111,7 @@ import SwiftUI
     }
     func accept(_ value: [String: Any]) {
         model.accept(value); dialogOpen = value["dialogOpen"] as? Bool ?? false
-        popups.forEach { $0.setDark(model.panelPalette.dark) }
+        popups.forEach { $0.apply(model.panelPalette) }
         bookmarked = value["bookmarked"] as? Bool ?? false
         buttons["bookmark"]?.state = bookmarked ? .on : .off
         applyToolbarPalette()
@@ -196,9 +196,9 @@ import SwiftUI
         guard active, !closing, !dialogOpen, let window else { return }
         if appearance.isShown { appearance.close(); return }
         // The click that closed the panel by landing on its own button must not reopen it.
-        if appearance.consumeReopenSuppression() { return }
+        if appearance.consumeReopenSuppression() { ReaderPopup.note("appearance: click swallowed after closing"); return }
         closePanels(except: appearance)
-        appearance.setDark(model.panelPalette.dark)
+        appearance.apply(model.panelPalette)
         appearance.show(over: window, below: anchorRect("appearance"))
     }
 
@@ -207,23 +207,24 @@ import SwiftUI
         guard canAcceptCommands, let window, send != nil else { return }
         if library.isShown, panels.tab == tab { library.close(); return }
         library.setHeight(tab == .notes ? ReaderPanelMetrics.searchHeight : ReaderPanelMetrics.listHeight)
-        if library.consumeReopenSuppression() { return }
+        if library.consumeReopenSuppression() { ReaderPopup.note("library: click swallowed after closing"); return }
         closePanels(except: library)
         panels.error = nil
         panels.tab = tab
-        library.setDark(model.panelPalette.dark)
+        library.apply(model.panelPalette)
         if !library.isShown { library.show(over: window, below: anchorRect(tab == .notes ? "notes" : tab == .bookmarks ? "bookmarks" : "contents")) }
         loadPanel(tab)
     }
 
-    func openSearch() {
+    /// `keepingResults` reopens Search on the last query, for a result that could not be opened.
+    func openSearch(keepingResults: Bool = false) {
         guard canAcceptCommands, let window, send != nil else { return }
         if searchPopup.isShown { searchPopup.close(); return }
-        if searchPopup.consumeReopenSuppression() { return }
+        if searchPopup.consumeReopenSuppression() { ReaderPopup.note("search: click swallowed after closing"); return }
         closePanels(except: searchPopup)
         panels.error = nil
-        panels.resetSearch()
-        searchPopup.setDark(model.panelPalette.dark)
+        if !keepingResults { panels.resetSearch() }
+        searchPopup.apply(model.panelPalette)
         searchPopup.show(over: window, below: anchorRect("search"))
     }
 
@@ -247,8 +248,10 @@ import SwiftUI
         return host.convertToScreen(view.convert(view.bounds, to: nil))
     }
 
+    /// Whether a click landed on the named toolbar button. The window must match: in full screen the toolbar
+    /// lives in a window of its own, and a click there was measured against the reader's coordinates.
     private func hitsButton(_ name: String, _ event: NSEvent) -> Bool {
-        guard let button = toolbarButton(name) else { return false }
+        guard let button = toolbarButton(name), let host = button.window, event.window === host, !button.isHiddenOrHasHiddenAncestor else { return false }
         return button.convert(button.bounds, to: nil).contains(event.locationInWindow)
     }
 
@@ -296,18 +299,25 @@ import SwiftUI
         }
     }
 
+    /// Goes to a row's place. The panel closes at once, as in Books. It used to wait for the renderer to lay out
+    /// the new place and then close every panel: a slow chapter left the list up and apparently ignoring the
+    /// click, so it was clicked again or another panel was opened, and the late close then shut that panel
+    /// the moment it appeared, once for every click still in flight.
     private func openRow(_ row: ReaderRow) {
         guard let send, active else { return }
         let generation = connectionGeneration
+        let fromSearch = row.kind == .result, tab = panels.tab
+        (fromSearch ? searchPopup : library).close()
         Task { [weak self] in
             guard let self else { return }
             do {
                 let value = try await send("go", ["kind": row.wireKind, "id": row.id])
                 guard active, generation == connectionGeneration else { return }
                 accept(value)
-                closePanels()
             } catch {
-                guard active, generation == connectionGeneration else { return }
+                // Bring the panel back with the reason, unless something else has been opened since.
+                guard active, generation == connectionGeneration, !popups.contains(where: { $0.isShown }) else { return }
+                if fromSearch { openSearch(keepingResults: true) } else { openLibrary(tab) }
                 panels.error = "That place could not be opened."
             }
         }
@@ -333,7 +343,7 @@ import SwiftUI
     /// The note editor stays the web dialog, so the panel hands over and does not take focus back.
     private func editRow(_ row: ReaderRow) {
         guard let send, active, row.kind == .note else { return }
-        let generation = connectionGeneration
+        let generation = connectionGeneration, session = library.session
         Task { [weak self] in
             guard let self else { return }
             do {
@@ -341,7 +351,8 @@ import SwiftUI
                 guard active, generation == connectionGeneration else { return }
                 keepFocusOnClose = true
                 accept(value)
-                closePanels()
+                // Only the opening of the panel the note was picked from: never one opened while the editor loaded.
+                if library.session == session { library.close() }
                 keepFocusOnClose = false
             } catch {
                 guard active, generation == connectionGeneration else { return }
@@ -413,6 +424,8 @@ import SwiftUI
     func validateMenuItem(_ item: NSMenuItem) -> Bool { canAcceptCommands && !pendingCommands.contains(item.representedObject as? String ?? "") }
     @objc private func invokeMenu(_ sender: NSMenuItem) { invoke(sender.representedObject as? String ?? "") }
     private func invoke(_ name: String) {
+        let control = "control \(name) appActive=\(NSApp.isActive) readerKey=\(window?.isKeyWindow ?? false)"
+        ReaderPopup.note(control)
         // A toggle reflects acknowledged reader state rather than an optimistic click.
         buttons["bookmark"]?.state = bookmarked ? .on : .off
         switch name {

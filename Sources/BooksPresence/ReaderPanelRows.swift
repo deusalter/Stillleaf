@@ -147,14 +147,13 @@ final class ReaderListRowView: NSTableRowView {
 
     override func drawSelection(in dirtyRect: NSRect) {}
     override func drawBackground(in dirtyRect: NSRect) {
-        let area = bounds.insetBy(dx: 6, dy: 1)
-        let path = NSBezierPath(roundedRect: area, xRadius: 8, yRadius: 8)
+        // A soft rounded fill, as the system's sidebars and menus draw on glass. The current chapter is told
+        // by its accent title (see `ReaderListCell`) and a faint wash, not a bar at the edge.
+        let area = bounds.insetBy(dx: 7, dy: 1)
+        let path = NSBezierPath(roundedRect: area, xRadius: 10, yRadius: 10)
         if isSelected { palette.nsSelected.setFill(); path.fill() }
         else if hovered { palette.nsHover.setFill(); path.fill() }
-        if isCurrent {
-            palette.nsAccent.setFill()
-            NSBezierPath(roundedRect: NSRect(x: area.minX, y: area.minY + 6, width: 3, height: max(0, area.height - 12)), xRadius: 1.5, yRadius: 1.5).fill()
-        }
+        else if isCurrent { palette.nsAccent.withAlphaComponent(0.08).setFill(); path.fill() }
     }
 
     override func updateTrackingAreas() {
@@ -216,8 +215,9 @@ final class ReaderListCell: NSTableCellView {
                 primary.attributedStringValue = NSAttributedString(string: row.title.uppercased(), attributes: [
                     .font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: secondaryInk, .kern: 0.8])
             } else {
+                // Chapters in the regular weight, the one you are in picked out in the accent, as Books lists them.
                 primary.attributedStringValue = NSAttributedString(string: row.title, attributes: [
-                    .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: ink])
+                    .font: NSFont.systemFont(ofSize: 13, weight: row.current ? .semibold : .regular), .foregroundColor: row.current ? palette.nsAccent : ink])
                 if !row.detail.isEmpty {
                     let number = NSMutableParagraphStyle(); number.alignment = .right
                     secondary.attributedStringValue = NSAttributedString(string: row.detail, attributes: [
@@ -481,42 +481,91 @@ struct ReaderRowList: NSViewRepresentable {
 
 // MARK: - Search field
 
-/// The system search field, with Return, Down Arrow and Escape wired to the panel.
+/// The search capsule: a magnifier, a plain text field and a clear button on the panel's control fill,
+/// with no bezel or focus ring, so it reads as part of the glass rather than a form field set on it.
+/// Return, Down Arrow and Escape are wired to the panel.
+struct ReaderSearchCapsule: View {
+    @Binding var text: String
+    let placeholder: String
+    let onSubmit: () -> Void
+    let onMoveDown: () -> Void
+    let onCancel: () -> Void
+    @Environment(\.readerPalette) private var palette
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 13, weight: .medium))
+                .foregroundStyle(palette.ink.opacity(0.6)).accessibilityHidden(true)
+            ReaderSearchField(text: $text, placeholder: placeholder, palette: palette,
+                              onSubmit: onSubmit, onMoveDown: onMoveDown, onCancel: onCancel)
+                .frame(height: 18)
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundStyle(palette.ink.opacity(0.45))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 11)
+        .frame(height: 34)
+        .background(Capsule(style: .continuous).fill(palette.control))
+    }
+}
+
+/// A borderless text field for the search capsule.
 struct ReaderSearchField: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
+    let palette: ReaderPanelPalette
     let onSubmit: () -> Void
     let onMoveDown: () -> Void
     let onCancel: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeNSView(context: Context) -> NSSearchField {
-        let field = NSSearchField()
-        field.placeholderString = placeholder
-        field.sendsSearchStringImmediately = true
-        field.sendsWholeSearchString = false
-        field.delegate = context.coordinator
-        field.target = context.coordinator
-        field.action = #selector(Coordinator.changed(_:))
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NSTextField(string: text)
+        field.isBordered = false; field.isBezeled = false; field.drawsBackground = false
+        field.focusRingType = .none
+        field.usesSingleLineMode = true
+        field.cell?.isScrollable = true; field.cell?.wraps = false
+        field.lineBreakMode = .byClipping
         field.font = NSFont.systemFont(ofSize: 13)
-        field.setAccessibilityLabel(placeholder)
+        field.delegate = context.coordinator
+        field.setAccessibilityLabel("Search this book")
+        field.setAccessibilityPlaceholderValue(placeholder)
+        style(field)
         DispatchQueue.main.async { field.window?.makeFirstResponder(field) }
         return field
     }
 
-    func updateNSView(_ field: NSSearchField, context: Context) {
+    func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.parent = self
         if field.stringValue != text { field.stringValue = text }
+        style(field)
     }
 
-    final class Coordinator: NSObject, NSSearchFieldDelegate {
+    /// Ink, placeholder and caret follow the page theme, so a dark theme gets a light caret.
+    private func style(_ field: NSTextField) {
+        if field.textColor != palette.nsInk { field.textColor = palette.nsInk }
+        let placeholderInk = palette.nsInk.withAlphaComponent(0.5)
+        if field.placeholderAttributedString?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor != placeholderInk {
+            field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [.foregroundColor: placeholderInk, .font: NSFont.systemFont(ofSize: 13)])
+        }
+        (field.currentEditor() as? NSTextView)?.insertionPointColor = palette.nsAccent
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: ReaderSearchField
         init(_ parent: ReaderSearchField) { self.parent = parent }
 
-        @objc func changed(_ sender: NSSearchField) { parent.text = sender.stringValue }
+        func controlTextDidBeginEditing(_ notification: Notification) {
+            (notification.userInfo?["NSFieldEditor"] as? NSTextView)?.insertionPointColor = parent.palette.nsAccent
+        }
         func controlTextDidChange(_ notification: Notification) {
-            if let field = notification.object as? NSSearchField { parent.text = field.stringValue }
+            if let field = notification.object as? NSTextField { parent.text = field.stringValue }
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
