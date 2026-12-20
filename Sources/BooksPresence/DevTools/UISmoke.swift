@@ -20,6 +20,8 @@ private func checkThirdPartyNotices() throws {
 @MainActor
 func runUISmoke() throws {
     if ProcessInfo.processInfo.environment["STILLLEAF_MEASURE_GARDEN"] != nil { try measureGardenCPU(); return }
+    // A quick local loop for the menu pills alone; CI runs the check inside the History interaction smoke.
+    if ProcessInfo.processInfo.environment["STILLLEAF_SMOKE_READING_MENUS"] != nil { try checkReadingMenuPillClicks(); return }
     try checkBackgroundUIPolicy()
     try checkFormSaveResults()
     try checkHistoryDateFormatting()
@@ -348,6 +350,7 @@ func runUISmoke() throws {
     for category in SettingsCategory.allCases {
         views.append(("settings-\(category.rawValue)", AnyView(SettingsView(model: model, present: { _ in }, deleteAll: {}, uninstall: {}, initialCategory: category))))
     }
+    try checkSettingsRowRhythm(model: model)
     if let entry = model.finishedBooks.first {
         views.append(("finished-prompt", AnyView(FinishedBookPrompt(model: model, entry: entry))))
         views.append(("finished-timeline", AnyView(FinishedBookTimeline(model: model))))

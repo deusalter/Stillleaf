@@ -1,13 +1,29 @@
 import SwiftUI
+import AppKit
 
 /// Keep native menu actions and selection semantics inside a compact reading toolbar surface.
+///
+/// On macOS a SwiftUI `Menu` is an AppKit pull-down `NSPopUpButton` that sizes itself to its
+/// label, and AppKit flattens the label to a title and image, so padding and backgrounds cannot
+/// be moved inside it. The pill is therefore drawn around the native control, and an AppKit view
+/// behind it hands a press anywhere else on the pill to that control, so the whole visible pill
+/// opens the menu on mouse-down, just as the label does. Keyboard focus, Space/Return and
+/// VoiceOver still go to the one native popup button.
 struct ReadingMenuStyle: MenuStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        ReadingMenuBody(configuration: configuration)
+    }
+}
+
+private struct ReadingMenuBody: View {
+    let configuration: MenuStyleConfiguration
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.isFocused) private var isFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
-    func makeBody(configuration: Configuration) -> some View {
+    var body: some View {
+        let lit = hovering && isEnabled
         Menu(configuration)
             // AppKit-backed menus do not consistently inherit a ButtonStyle.
             // Style the menu surface itself, leaving its label and popup native.
@@ -20,12 +36,73 @@ struct ReadingMenuStyle: MenuStyle {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12).padding(.vertical, 6)
             .frame(minHeight: 30)
-            .nativeMenuSurface(hovering: hovering && isEnabled)
-            .overlay(Capsule().stroke(isFocused ? ReadingPalette.accent : .clear, lineWidth: 2))
-            .contentShape(Capsule())
+            // Behind the native control and as large as the pill: it only receives the presses
+            // that miss the control, which is to say the pill's padding.
+            .background { ReadingMenuPillPress(enabled: isEnabled).accessibilityHidden(true) }
+            .background(Capsule().fill(ReadingPalette.ink.opacity(lit ? 0.06 : 0)))
+            .nativeMenuSurface(hovering: lit)
+            .overlay(Capsule().stroke(isFocused ? ReadingPalette.accent : .clear, lineWidth: 2).allowsHitTesting(false))
             .opacity(isEnabled ? 1 : 0.42)
             .onHover { hovering = $0 }
             .animation(reduceMotion ? nil : ReadingMotion.hover, value: hovering)
+    }
+}
+
+/// Receives presses on a reading menu pill around its native control and opens that control's
+/// menu at once, as a press on the control does. A plain NSView, so it is not an accessibility
+/// element and never takes focus.
+private struct ReadingMenuPillPress: NSViewRepresentable {
+    let enabled: Bool
+
+    func makeNSView(context: Context) -> ReadingMenuPillPressView { ReadingMenuPillPressView() }
+
+    func updateNSView(_ view: ReadingMenuPillPressView, context: Context) { view.enabled = enabled }
+}
+
+private final class ReadingMenuPillPressView: NSView {
+    var enabled = true
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard enabled, let superview, frame.contains(point) else { return nil }
+        // The pill is a capsule; a press in the square corners outside it is not on the pill.
+        let local = convert(point, from: superview)
+        let radius = min(bounds.height, bounds.width) / 2
+        return NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).contains(local) ? self : nil
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        nativeControl()?.acceptsFirstMouse(for: event) ?? false
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let control = nativeControl() else { return super.mouseDown(with: event) }
+        // Runs the popup's own menu tracking, the same path as Space or a click on its label.
+        control.performClick(nil)
+    }
+
+    /// The pill's popup: the nearest enabled popup button whose centre lies inside this view.
+    private func nativeControl() -> NSPopUpButton? {
+        guard let window else { return nil }
+        let pill = convert(bounds, to: nil)
+        var scope = superview
+        while let view = scope {
+            if let found = Self.popup(in: view, centeredIn: pill) { return found }
+            if view === window.contentView { return nil }
+            scope = view.superview
+        }
+        return nil
+    }
+
+    private static func popup(in view: NSView, centeredIn pill: NSRect) -> NSPopUpButton? {
+        if view.isHidden { return nil }
+        if let button = view as? NSPopUpButton, button.isEnabled {
+            let frame = button.convert(button.bounds, to: nil)
+            if pill.contains(NSPoint(x: frame.midX, y: frame.midY)) { return button }
+        }
+        for subview in view.subviews.reversed() {
+            if let found = popup(in: subview, centeredIn: pill) { return found }
+        }
+        return nil
     }
 }
 
